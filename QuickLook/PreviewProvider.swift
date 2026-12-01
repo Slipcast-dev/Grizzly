@@ -18,12 +18,7 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     }
 
     private static func render(_ url: URL) throws -> String {
-        var (text, _) = try FileLoader.read(url)
-        var truncated = false
-        if text.utf8.count > maxBytes {
-            text = String(text.prefix(maxBytes))
-            truncated = true
-        }
+        let (text, _, truncated) = try FileLoader.readPrefix(url, maxBytes: maxBytes)
         let lines = text.components(separatedBy: .newlines)
         let body: String
         switch FileType(url: url) {

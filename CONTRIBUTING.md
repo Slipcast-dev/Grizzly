@@ -11,7 +11,7 @@ Thanks for your interest! Bug reports, ideas, translations and pull requests are
 
 ## Development setup
 
-See [docs/en/building.md](docs/en/building.md).
+See [Документация/03-Handoff-для-агентов.md](Документация/03-Handoff-для-агентов.md).
 
 ```bash
 ./scripts/build-app.sh            # macOS app

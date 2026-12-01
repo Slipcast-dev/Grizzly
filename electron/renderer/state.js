@@ -433,19 +433,27 @@ const App = {
     }
   },
 
+  reloadSeq: new Map(),
+
   /** Re-reads a document from disk, keeping its tab, library entry and bookmarks. */
   async reload(id) {
+    const startIdx = this.documents.findIndex((d) => d.id === id);
+    if (startIdx < 0) return;
+    const old = this.documents[startIdx];
+    const seq = (this.reloadSeq.get(id) || 0) + 1;
+    this.reloadSeq.set(id, seq);
+    const loaded = await window.api.readFile(old.path);
+    if (this.reloadSeq.get(id) !== seq) return;
     const i = this.documents.findIndex((d) => d.id === id);
     if (i < 0) return;
-    const old = this.documents[i];
-    const loaded = await window.api.readFile(old.path);
+    const cur = this.documents[i];
     this.changedOnDisk.delete(id);
-    if (!loaded.ok) { this.fail(t('Не удалось обновить «%@».', old.name)); return; }
+    if (!loaded.ok) { this.fail(t('Не удалось обновить «%@».', cur.name)); return; }
     this.drafts.delete(id);
     this.syncDirty();
-    const fresh = makeDocument(old.path, loaded);
-    fresh.id = old.id;
-    fresh.libraryID = old.libraryID;
+    const fresh = makeDocument(cur.path, loaded);
+    fresh.id = cur.id;
+    fresh.libraryID = cur.libraryID;
     this.noteTags(fresh);
     this.documents[i] = fresh;
     this.recomputeMatches(false);
@@ -537,24 +545,52 @@ const App = {
 
   /** At launch: offers the text that was being edited when the app ended without saving. */
   async offerRecovery() {
-    const pending = [];
-    for (const entry of await window.api.listRecovery()) {
-      const loaded = await window.api.readFile(entry.path);
-      if (!loaded.ok || LineEndings.parse(loaded.text).normalized === entry.text) { await window.api.removeRecovery(entry.path); continue; }
-      pending.push(entry);
-    }
-    if (!pending.length) return;
-    const names = pending.map((e) => baseName(e.path)).join(', ');
-    if (await askConfirm(t('Найдены несохранённые правки (файлов: %d).', pending.length),
-      t('Приложение закрылось, не сохранив их. Восстановить?') + ' ' + names, t('Восстановить'))) {
-      for (const entry of pending) {
-        await this.open([entry.path]);
-        const doc = this.documents.find((d) => d.path === entry.path);
-        if (doc) this.setDraft(doc, entry.text);
+    const entries = await window.api.listRecovery();
+    if (!entries.length) return;
+    const reads = [];
+    for (const entry of entries) reads.push(await window.api.readFile(entry.path));
+    const { matching, recoverable, unavailable } = triageRecovery(entries, reads);
+    for (const entry of matching) await window.api.removeRecovery(entry.path);
+
+    if (recoverable.length) {
+      const names = recoverable.map((e) => baseName(e.path)).join(', ');
+      if (await askConfirm(t('Найдены несохранённые правки (файлов: %d).', recoverable.length),
+        t('Приложение закрылось, не сохранив их. Восстановить?') + ' ' + names, t('Восстановить'))) {
+        for (const entry of recoverable) {
+          await this.open([entry.path]);
+          const doc = this.documents.find((d) => d.path === entry.path);
+          if (doc) this.setDraft(doc, entry.text);
+        }
+        this.render(['main']);
+      } else {
+        for (const entry of recoverable) await window.api.removeRecovery(entry.path);
       }
-      this.render(['main']);
-    } else {
-      for (const entry of pending) await window.api.removeRecovery(entry.path);
+    }
+
+    // Source files that are missing or temporarily unavailable (e.g. a disconnected external drive):
+    // never delete their drafts automatically; let the user save a copy, keep the draft, or delete it.
+    for (const entry of unavailable) {
+      const choice = await askChoice(
+        t('Исходный файл «%@» недоступен.', baseName(entry.path)),
+        t('Черновик с несохранёнными правками сохранён. Сохранить его в новый файл или оставить до следующего запуска?'),
+        [
+          { label: t('Удалить'), value: 'delete' },
+          { label: t('Оставить черновик'), value: 'keep' },
+          { label: t('Сохранить копию…'), value: 'saveAs', primary: true },
+        ],
+      );
+      if (choice === 'saveAs') {
+        const res = await window.api.saveAs(baseName(entry.path), entry.text, 'UTF-8', '');
+        if (res.ok) {
+          await window.api.removeRecovery(entry.path);
+          await this.open([res.path]);
+          this.notify(t('Копия сохранена: %@', baseName(res.path)), 'download');
+        } else if (res.code !== 'ECANCEL') {
+          this.fail(t('Не удалось сохранить «%@».', baseName(entry.path)));
+        }
+      } else if (choice === 'delete') {
+        await window.api.removeRecovery(entry.path);
+      }
     }
   },
 
@@ -591,18 +627,50 @@ const App = {
   async save(id) {
     const doc = this.documents.find((d) => d.id === id);
     if (!doc || !this.isDirty(doc)) return true;
+    const draft = this.drafts.get(id);
+    const persistDraft = async () => {
+      await window.api.saveRecovery(doc.path, draft);
+      this.recoveryWritten.set(doc.path, draft);
+    };
+    const handleConflict = async () => {
+      await persistDraft();
+      this.changedOnDisk.add(id);
+      this.render(['main']);
+      const choice = await askChoice(
+        t('Файл «%@» изменился на диске.', doc.name),
+        t('Чтобы не потерять внешние изменения, файл не перезаписан. Ваши правки сохранены в черновике.'),
+        [
+          { label: t('Отмена'), value: 'cancel' },
+          { label: t('Сохранить копию…'), value: 'saveAs' },
+          { label: t('Сравнить…'), value: 'compare', primary: true },
+        ],
+      );
+      if (choice === 'compare') await this.compareWithDisk(id);
+      else if (choice === 'saveAs') await this.saveAs(id);
+      return false;
+    };
+    if (this.changedOnDisk.has(id)) return handleConflict();
     this.saving.add(id);
     try {
-      let text = this.drafts.get(id);
-      text = LineEndings.apply(text, doc.endings);
-      let result = await window.api.writeFile(doc.path, text, doc.encoding);
+      const text = LineEndings.apply(draft, doc.endings);
+      let result = await window.api.writeFile(doc.path, text, doc.encoding, doc.modified);
+      if (!result.ok && result.code === 'ECONFLICT') return await handleConflict();
       if (!result.ok && result.code === 'EENCODE' && doc.encoding !== 'UTF-8') {
         // Emoji and other characters outside an 8-bit encoding: offer UTF-8 instead of losing them.
         if (!(await window.api.confirmUtf8(doc.name, doc.encoding))) return false;
-        result = await window.api.writeFile(doc.path, text, 'UTF-8');
+        result = await window.api.writeFile(doc.path, text, 'UTF-8', doc.modified);
+        if (!result.ok && result.code === 'ECONFLICT') return await handleConflict();
       }
       if (!result.ok) {
-        this.fail(t('Не удалось сохранить «%@».', doc.name));
+        await persistDraft();
+        const reason = result.message ? result.message + ' ' : '';
+        if (await askConfirm(
+          t('Не удалось сохранить «%@».', doc.name),
+          reason + t('Исходный файл и черновик не изменены. Сохранить копию в другой файл?'),
+          t('Сохранить копию…'),
+        )) {
+          await this.saveAs(id);
+        }
         return false;
       }
       await this.reload(id);

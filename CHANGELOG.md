@@ -3,6 +3,24 @@
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Save conflict protection** (macOS & Windows): saving checks whether the file on disk changed since it was loaded; on conflict the draft is persisted to crash recovery and the user is offered *Compare…* or *Save a Copy…* instead of overwriting external edits.
+- **Crash recovery with unavailable sources** (macOS & Windows): drafts whose original file is missing or temporarily unreachable (e.g. a disconnected external drive) are no longer auto-deleted; the user is offered to save a copy, keep the draft, or delete it explicitly.
+- **Atomic file replacement safety** (macOS & Windows): removed the destructive in-place write fallback when atomic replacement fails; the original file and draft stay intact and the user is offered to save a copy.
+- **Tab reload race** (Windows/Electron): `reload()` re-resolves the tab index by ID after async reading and discards stale reloads, preventing tab duplication or overwriting adjacent tabs.
+- **Unicode case-insensitive search/replace** (Windows/Electron): match offsets are computed in the original string via Unicode `RegExp`, fixing index drift on characters whose lowercase length expands (e.g. `İxy`).
+
+### Security
+- **Electron IPC hardening**: `trusted(e)` checks the exact `index.html` URL and live main window frame; read and write file permissions are tracked separately (`file:read` no longer grants write access).
+- **macOS update signature check**: `UpdateManager` verifies `codesign --verify --deep --strict` and checks `TeamIdentifier` continuity (when the installed app is signed with a Team ID) before removing quarantine.
+- **CI dependency audit**: removed `--omit=dev` from `npm audit --audit-level=high` so Electron and build dependencies are audited.
+
+### Changed
+- **Quick Look bounded read** (macOS): `FileLoader.readPrefix(_:maxBytes:)` reads only the preview prefix via `FileHandle` without loading entire huge files into memory.
+- **Documentation**: consolidated project documentation into `Документация/` (project overview, prompt & specification, and agent handoff guide) and removed legacy `docs/` and `electron/README.md`.
+
 ## [3.0.0] - 2026-11-24 — Forest
 
 > The first release of the **3.x «Forest»** line, in both apps: macOS and Windows. Every 3.x version carries the name *Forest*.

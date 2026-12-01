@@ -37,5 +37,5 @@ jobs:
       - name: Unit tests
         working-directory: .
         run: node --test tests/*.test.cjs
-      - name: Audit runtime-relevant dependencies
-        run: npm audit --audit-level=high --omit=dev
+      - name: Audit dependencies (including Electron)
+        run: npm audit --audit-level=high

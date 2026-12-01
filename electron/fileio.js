@@ -55,9 +55,20 @@ function encodeLatin1(text) {
   return Buffer.from(text, 'latin1');
 }
 
+/** True when `file` exists on disk and its mtime differs from `expectedMtimeMs`. */
+function isModifiedOnDisk(file, expectedMtimeMs) {
+  if (expectedMtimeMs == null) return false;
+  try {
+    const stat = fs.statSync(file);
+    return Math.abs(stat.mtimeMs - expectedMtimeMs) > 0.5;
+  } catch {
+    return false;
+  }
+}
+
 /** Writes the data so that a crash never leaves half a file, and the file stays the same file: a symbolic link keeps
- *  pointing where it did and the permissions stay. Falls back to writing in place when the folder does not allow
- *  new files or the file is held open by another program. */
+ *  pointing where it did and the permissions stay. Never falls back to truncating the original in place: if atomic
+ *  replacement fails, the original file is preserved and the error is rethrown. */
 function replaceFile(file, data) {
   let target = file;
   try { target = fs.realpathSync(file); } catch { /* a new file */ }
@@ -68,10 +79,18 @@ function replaceFile(file, data) {
     fs.writeFileSync(temp, data, { mode });
     fs.chmodSync(temp, mode);
     fs.renameSync(temp, target);
-  } catch {
+  } catch (err) {
     try { fs.rmSync(temp, { force: true }); } catch { /* ignore */ }
-    fs.writeFileSync(target, data);
+    throw err;
   }
+}
+
+/** Replaces `file` only if its modification time still matches `expectedMtimeMs`; otherwise throws ECONFLICT. */
+function replaceFileIfUnchanged(file, data, expectedMtimeMs) {
+  if (isModifiedOnDisk(file, expectedMtimeMs)) {
+    throw Object.assign(new Error('file modified on disk'), { code: 'ECONFLICT' });
+  }
+  replaceFile(file, data);
 }
 
 /** Crash recovery: unsaved text is copied to disk a moment after it is typed, one small JSON file per document,
@@ -105,4 +124,7 @@ class RecoveryStore {
   }
 }
 
-module.exports = { EIGHT_BIT, detectCyrillic, encode8, encodeLatin1, replaceFile, RecoveryStore };
+module.exports = {
+  EIGHT_BIT, detectCyrillic, encode8, encodeLatin1,
+  isModifiedOnDisk, replaceFile, replaceFileIfUnchanged, RecoveryStore,
+};

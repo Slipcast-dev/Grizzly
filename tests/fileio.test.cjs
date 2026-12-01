@@ -53,3 +53,31 @@ test('recovery store keeps, lists and removes drafts', () => {
   fs.writeFileSync(path.join(tmp, 'recovery', 'broken.json'), '{nope');
   assert.strictEqual(store.list().length, 1, 'a damaged entry is skipped');
 });
+
+test('replaceFileIfUnchanged refuses to overwrite external edits (ECONFLICT)', () => {
+  const file = path.join(tmp, 'conflict.md');
+  fs.writeFileSync(file, 'initial');
+  const m1 = fs.statSync(file).mtimeMs;
+  fs.writeFileSync(file, 'external edit');
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(file, future, future);
+  assert.throws(
+    () => io.replaceFileIfUnchanged(file, Buffer.from('my draft'), m1),
+    (err) => err && err.code === 'ECONFLICT',
+  );
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'external edit', 'external edit stays intact');
+});
+
+test('replaceFile preserves original file when atomic replacement fails', { skip: process.platform === 'win32' }, () => {
+  const roDir = path.join(tmp, 'ro-dir');
+  fs.mkdirSync(roDir, { recursive: true });
+  const file = path.join(roDir, 'keep.txt');
+  fs.writeFileSync(file, 'original');
+  fs.chmodSync(roDir, 0o555);
+  try {
+    assert.throws(() => io.replaceFile(file, Buffer.from('corrupt')));
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'original');
+  } finally {
+    fs.chmodSync(roDir, 0o755);
+  }
+});

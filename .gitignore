@@ -3,10 +3,10 @@ node_modules/
 dist/
 build/
 *.log
+!samples/*.log
+*.tmp
 .env
 .env.*
-# third-party reference screenshot, not part of the project
-docs/reference-style.webp
 *.dmg
 *.exe
 # the project website lives in its own repository

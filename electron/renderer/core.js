@@ -924,23 +924,13 @@ const TextSearch = (() => {
   function matches(query, text, o = options) {
     if (!query) return [];
     const out = [];
-    if (o.regex || o.wholeWord || o.caseSensitive) {
-      const re = expression(query, o);
-      if (!re) return out;
-      for (const m of text.matchAll(re)) {
-        // An empty match (for example `x*`) cannot be highlighted or replaced meaningfully.
-        if (m[0].length) out.push({ start: m.index, end: m.index + m[0].length, m });
-      }
-      return out;
-    }
-    const q = query.toLowerCase();
-    const t = text.toLowerCase();
-    let from = 0;
-    while (from < t.length) {
-      const i = t.indexOf(q, from);
-      if (i < 0) break;
-      out.push({ start: i, end: i + q.length, m: null });
-      from = i + Math.max(q.length, 1);
+    // Always use RegExp with Unicode mode so case-insensitive matching (e.g. 'İ' -> 'i\u0307')
+    // computes ranges directly in the original string without index drift.
+    const re = expression(query, o);
+    if (!re) return out;
+    for (const m of text.matchAll(re)) {
+      // An empty match (for example `x*`) cannot be highlighted or replaced meaningfully.
+      if (m[0].length) out.push({ start: m.index, end: m.index + m[0].length, m: o.regex ? m : null });
     }
     return out;
   }
@@ -1177,3 +1167,19 @@ const LineDiff = (() => {
 
   return { diff, merge };
 })();
+
+/** Classifies crash-recovery entries against current disk reads: matching drafts can be dropped,
+ *  recoverable ones offered back, and unavailable sources are NEVER deleted automatically. */
+function triageRecovery(entries, reads) {
+  const matching = [];
+  const recoverable = [];
+  const unavailable = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const loaded = reads[i];
+    if (!loaded || !loaded.ok) { unavailable.push(entry); continue; }
+    if (LineEndings.parse(loaded.text).normalized === entry.text) matching.push(entry);
+    else recoverable.push(entry);
+  }
+  return { matching, recoverable, unavailable };
+}
