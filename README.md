@@ -36,9 +36,9 @@ Get the files from the **[latest release](https://github.com/Slipcast-dev/Grizzl
 
 | Platform | File | Notes |
 |---|---|---|
-| macOS 13+, Apple Silicon | `Grizzly-3.0.0-arm64.dmg` | Drag *Grizzly* to *Applications* |
-| macOS 13+, Intel | `Grizzly-3.0.0-x64.dmg` | Drag *Grizzly* to *Applications* |
-| Windows 10/11, x64 | `Grizzly-3.0.0-portable.exe` | Portable, no installer |
+| macOS 13+, Apple Silicon | `Grizzly-3.0.1-arm64.dmg` | Drag *Grizzly* to *Applications* |
+| macOS 13+, Intel | `Grizzly-3.0.1-x64.dmg` | Drag *Grizzly* to *Applications* |
+| Windows 10/11, x64 | `Grizzly-3.0.1-portable.exe` | Portable, no installer |
 
 > [!IMPORTANT]
 > The builds are **not code-signed or notarized**. macOS Gatekeeper and Windows SmartScreen will warn on first
@@ -52,7 +52,7 @@ Get the files from the **[latest release](https://github.com/Slipcast-dev/Grizzl
 - **Attachments** (macOS) — photos, videos, PDF files, any files and links to web pages: from the paperclip, by drag and drop or by pasting a picture. Files are copied next to the document into `<name>.assets`.
 - **New file** — `⌘N` / `Ctrl+N`: pick a name, folder and format; the file is created with a small template and opens for editing.
 - **Saving keeps the file as it was** — the original encoding (UTF-8 with/without BOM, UTF-16, Windows-1251,
-  ISO-8859-1) is preserved (a file that cannot hold emoji is offered UTF-8). *Undo* steps back one word at a time; spelling and grammar are checked in Russian and English (Markdown, TXT, RTF, TeX).
+  KOI8-R, CP866, ISO-8859-1) is preserved (a file that cannot hold emoji is offered UTF-8). *Undo* steps back one word at a time; spelling and grammar are checked in Russian and English (Markdown, TXT, RTF, TeX).
 - **CSV / TSV tables** with automatic delimiter detection.
 - **Save As…** — save a copy in any supported format and location, without touching the original.
 - **Find and replace** with live highlighting, match case, whole word and regular expressions; an **outline** of headings and declarations; a **command palette** (`⌘⇧P`).
@@ -73,7 +73,7 @@ Get the files from the **[latest release](https://github.com/Slipcast-dev/Grizzl
 - **Default app picker** (macOS) — Settings → File types makes Grizzly the default app for chosen extensions.
 - **English and Russian** interface.
 
-Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml html htm ini conf toml tex rtf` and source code: `py pyw swift c h cpp cc cxx hpp hh hxx cs js mjs cjs jsx ts tsx css scss php`.
+Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml html htm ini conf toml tex rtf` and source code: `py pyw swift c h cpp cc cxx hpp hh hxx cs js mjs cjs jsx ts tsx css scss php go rs java kt kts sql sh bash zsh rb`.
 
 ## Quick start
 

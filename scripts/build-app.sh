@@ -32,6 +32,7 @@ CODE_EXTS=$(cat <<'EOF'
 <string>cc</string><string>cxx</string><string>hpp</string><string>hh</string><string>hxx</string><string>cs</string>
 <string>js</string><string>mjs</string><string>cjs</string><string>jsx</string><string>ts</string><string>tsx</string>
 <string>css</string><string>scss</string><string>php</string>
+<string>go</string><string>rs</string><string>java</string><string>kt</string><string>kts</string><string>sql</string><string>sh</string><string>bash</string><string>zsh</string><string>rb</string>
 EOF
 )
 
