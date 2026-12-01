@@ -3,6 +3,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const updater = require('./updater');
 const fileio = require('./fileio');
 
@@ -347,9 +348,15 @@ function readText(file) {
   return fileio.detectCyrillic(buf) || { text: buf.toString('latin1'), encoding: 'ISO-8859-1' };
 }
 
-/** IPC hardening: only our own page may call, and only with absolute paths to supported file types. */
+/** IPC hardening: only the app's own main window frame may call, and only with absolute paths to supported file types. */
+const INDEX_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
 function trusted(e) {
-  try { return e.senderFrame.url.startsWith('file://') && e.senderFrame.url.endsWith('/renderer/index.html'); } catch { return false; }
+  try {
+    return !!win && !win.isDestroyed()
+      && e.sender === win.webContents
+      && e.senderFrame === win.webContents.mainFrame
+      && e.senderFrame.url === INDEX_URL;
+  } catch { return false; }
 }
 function validPath(file) {
   return typeof file === 'string' && path.isAbsolute(file) && !file.includes('\0')
@@ -357,9 +364,33 @@ function validPath(file) {
 }
 const refuse = { ok: false, code: 'EACCES' };
 
-// Files the user brought in (dialogs, command line, folder scan, a successful read). Writes are limited to these.
-const approved = new Set();
-const approve = (list) => { for (const p of list) if (typeof p === 'string') approved.add(path.resolve(p)); };
+// Files and folders the user explicitly brought in (dialogs, command line, drag-and-drop, saved library/session/recovery).
+// Read and write permissions are tracked separately; reading a file never grants write permission on its own.
+const approvedRead = new Set();
+const approvedWrite = new Set();
+const approvedDirs = new Set();
+const approveRead = (list) => {
+  for (const p of list) if (typeof p === 'string' && path.isAbsolute(p)) approvedRead.add(path.resolve(p));
+};
+const approve = (list) => {
+  for (const p of list) if (typeof p === 'string' && path.isAbsolute(p)) {
+    const r = path.resolve(p);
+    approvedRead.add(r);
+    approvedWrite.add(r);
+  }
+};
+const approveDir = (list) => {
+  for (const d of list) if (typeof d === 'string' && path.isAbsolute(d)) approvedDirs.add(path.resolve(d));
+};
+function isUnderApprovedDir(target) {
+  const resolved = path.resolve(target);
+  for (const d of approvedDirs) {
+    if (resolved === d || resolved.startsWith(d + path.sep)) return true;
+  }
+  return false;
+}
+function canRead(file) { const r = path.resolve(file); return approvedRead.has(r) || isUnderApprovedDir(r); }
+function canWrite(file) { const r = path.resolve(file); return approvedWrite.has(r) || isUnderApprovedDir(r); }
 const MAX_READ = 200 * 1024 * 1024;
 
 ipcMain.handle('app:info', () => ({
@@ -401,12 +432,25 @@ ipcMain.handle('dialog:open', async (e) => {
 ipcMain.handle('dialog:openFolder', async (e) => {
   if (!trusted(e)) return [];
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] });
+  if (!result.canceled) approveDir(result.filePaths);
   return result.canceled ? [] : result.filePaths;
 });
 
-/** Supported files under a directory (subfolders included), grouped by their directory. Null if the path is not a directory. */
+/** Preload-only approval for genuine OS-dropped files/folders (webUtils.getPathForFile returns "" for forged File objects). */
+ipcMain.on('file:approveDrop', (e, target) => {
+  e.returnValue = false;
+  if (!trusted(e) || typeof target !== 'string' || !path.isAbsolute(target) || target.includes('\0')) return;
+  try {
+    const st = fs.statSync(target);
+    if (st.isDirectory()) approveDir([target]);
+    else if (st.isFile() && validPath(target)) approve([target]);
+    e.returnValue = true;
+  } catch { /* ignore */ }
+});
+
+/** Supported files under an approved directory (subfolders included), grouped by their directory. Null if not allowed or not a directory. */
 ipcMain.handle('fs:scanDir', (e, root) => {
-  if (!trusted(e) || typeof root !== 'string' || !path.isAbsolute(root)) return null;
+  if (!trusted(e) || typeof root !== 'string' || !path.isAbsolute(root) || !isUnderApprovedDir(root)) return null;
   try { if (!fs.statSync(root).isDirectory()) return null; } catch { return null; }
   const out = [];
   const walk = (dir, depth) => {
@@ -425,10 +469,9 @@ ipcMain.handle('fs:scanDir', (e, root) => {
 });
 
 ipcMain.handle('file:read', (e, file) => {
-  if (!trusted(e) || !validPath(file)) return refuse;
+  if (!trusted(e) || !validPath(file) || !canRead(file)) return refuse;
   try {
     const { text, encoding } = readText(file);
-    approve([file]);
     return { ok: true, text, encoding, mtimeMs: fs.statSync(file).mtimeMs };
   } catch (err) {
     return { ok: false, code: err.code || 'EREAD' };
@@ -469,13 +512,14 @@ function encodeText(text, encoding, file) {
   throw Object.assign(new Error('unsupported encoding'), { code: 'EENCODE' });
 }
 
-ipcMain.handle('file:write', (e, file, text, encoding) => {
-  if (!trusted(e) || !validPath(file) || !approved.has(path.resolve(file))) return refuse;
+ipcMain.handle('file:write', (e, file, text, encoding, expectedMtimeMs) => {
+  if (!trusted(e) || !validPath(file) || !canWrite(file)) return refuse;
   try {
-    fileio.replaceFile(file, encodeText(String(text), encoding, file));
+    const encoded = encodeText(String(text), encoding, file);
+    fileio.replaceFileIfUnchanged(file, encoded, expectedMtimeMs);
     return { ok: true, mtimeMs: fs.statSync(file).mtimeMs };
   } catch (err) {
-    return { ok: false, code: err.code || 'EWRITE' };
+    return { ok: false, code: err.code || 'EWRITE', message: err.message };
   }
 });
 
@@ -702,7 +746,10 @@ ipcMain.handle('session:take', (e) => {
   try {
     const session = JSON.parse(fs.readFileSync(sessionPath(), 'utf8'));
     fs.rmSync(sessionPath(), { force: true });
-    return Date.now() - session.date < 10 * 60 * 1000 ? session : null;
+    if (Date.now() - session.date >= 10 * 60 * 1000) return null;
+    if (Array.isArray(session.files)) approve(session.files);
+    if (Array.isArray(session.open)) approve(session.open);
+    return session;
   } catch { return null; }
 });
 
@@ -710,7 +757,7 @@ ipcMain.handle('session:take', (e) => {
 const recovery = () => new fileio.RecoveryStore(path.join(app.getPath('userData'), 'Recovery'));
 
 ipcMain.handle('recovery:save', (e, file, text) => {
-  if (!trusted(e) || !validPath(file) || typeof text !== 'string' || text.length > MAX_READ) return false;
+  if (!trusted(e) || !validPath(file) || !canWrite(file) || typeof text !== 'string' || text.length > MAX_READ) return false;
   try { recovery().save(path.resolve(file), text); return true; } catch { return false; }
 });
 ipcMain.handle('recovery:remove', (e, file) => {
@@ -718,7 +765,12 @@ ipcMain.handle('recovery:remove', (e, file) => {
   recovery().remove(path.resolve(file));
   return true;
 });
-ipcMain.handle('recovery:list', (e) => (trusted(e) ? recovery().list() : []));
+ipcMain.handle('recovery:list', (e) => {
+  if (!trusted(e)) return [];
+  const entries = recovery().list();
+  approve(entries.map((entry) => entry.path));
+  return entries;
+});
 
 // Export of the open document to HTML or PDF. The page sends finished HTML; the PDF is printed by a hidden window
 // that runs no scripts.
@@ -755,7 +807,15 @@ const libraryPath = () => path.join(app.getPath('userData'), 'library.json');
 
 ipcMain.handle('library:load', (e) => {
   if (!trusted(e)) return null;
-  try { return fs.readFileSync(libraryPath(), 'utf8'); } catch { return null; }
+  try {
+    const raw = fs.readFileSync(libraryPath(), 'utf8');
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.files)) approve(parsed.files.map((f) => f && f.path));
+      if (Array.isArray(parsed.recent)) approve(parsed.recent.map((r) => (typeof r === 'string' ? r : r && r.path)));
+    } catch { /* ignore malformed JSON */ }
+    return raw;
+  } catch { return null; }
 });
 
 ipcMain.handle('library:save', (e, json) => {

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="Grizzly — быстрая спокойная читалка Markdown и текста" width="100%">
+  <img src="resources/assets/banner.svg" alt="Grizzly — быстрая спокойная читалка Markdown и текста" width="100%">
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <b>Русский</b> · <a href="docs/README.md">Документация</a> · <a href="CHANGELOG.md">Список изменений</a>
+  <a href="README.md">English</a> · <b>Русский</b> · <a href="Документация/README.md">Документация</a> · <a href="CHANGELOG.md">Список изменений</a>
 </p>
 
 ---
@@ -23,13 +23,13 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 версия для Windows — переносимый порт на Electron (что есть только в macOS — в [журнале изменений](CHANGELOG.md)).
 
 <p align="center">
-  <img src="docs/assets/features.svg" alt="Возможности: форматирование и чтение Markdown, режимы Пользователь и Разработчик, вкладки и два файла рядом, темы и языки" width="100%">
+  <img src="resources/assets/features.svg" alt="Возможности: форматирование и чтение Markdown, режимы Пользователь и Разработчик, вкладки и два файла рядом, темы и языки" width="100%">
 </p>
 
 ## Скачать
 
 <p align="center">
-  <img src="docs/assets/downloads.svg" alt="Загрузки: macOS Apple Silicon, macOS Intel, Windows x64" width="100%">
+  <img src="resources/assets/downloads.svg" alt="Загрузки: macOS Apple Silicon, macOS Intel, Windows x64" width="100%">
 </p>
 
 Файлы лежат на странице **[последнего релиза](https://github.com/Slipcast-dev/Grizzly/releases/latest)**.
@@ -42,7 +42,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 
 > [!IMPORTANT]
 > Сборки **не подписаны и не нотаризованы**. macOS (Gatekeeper) и Windows (SmartScreen) покажут предупреждение
-> при первом запуске. Точные шаги — в разделе [Установка](docs/ru/installation.md). Перед запуском сверьте
+> при первом запуске. Точные шаги — в [описании проекта и инструкции по установке](Документация/01-Описание-проекта.md). Перед запуском сверьте
 > контрольные суммы SHA-256 из описания релиза.
 
 ## Возможности
@@ -77,7 +77,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 ## Быстрый старт
 
 1. Скачайте файл для своей платформы со [страницы релиза](https://github.com/Slipcast-dev/Grizzly/releases/latest).
-2. Следуйте инструкции [Установка](docs/ru/installation.md).
+2. Следуйте инструкции по установке в [Документации](Документация/01-Описание-проекта.md).
 3. Откройте файл (`⌘O` / `Ctrl+O`) или перетащите его в окно. Для пробы есть файлы в [`samples/`](samples).
 
 ## Горячие клавиши
@@ -97,7 +97,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 | Обновить файл | `⌘R` | `Ctrl+R` |
 | Крупнее / мельче | `⌘+` / `⌘-` | `Ctrl++` / `Ctrl+-` |
 
-Подробнее — в [руководстве пользователя](docs/ru/usage.md).
+Подробнее — в [описании проекта](Документация/01-Описание-проекта.md).
 
 ## Приватность и безопасность
 
@@ -115,7 +115,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 cd electron && npm ci && npm run dist
 ```
 
-Подробности: [Сборка](docs/ru/building.md) · Устройство: [Архитектура](docs/ru/architecture.md).
+Подробности по сборке, тестам и архитектуре: [Документация](Документация/README.md) · [Handoff для разработчиков и агентов](Документация/03-Handoff-для-агентов.md).
 
 ## Участие в проекте
 

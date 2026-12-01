@@ -44,4 +44,28 @@ final class DraftStore {
             .compactMap { try? JSONDecoder().decode(Entry.self, from: $0) }
             .sorted { $0.date < $1.date }
     }
+
+    struct Triage {
+        var matching: [Entry] = []     // disk already matches the draft — safe to remove
+        var recoverable: [Entry] = []  // source exists and differs — offer to restore
+        var unavailable: [Entry] = []  // source missing or unreadable — never auto-delete
+    }
+
+    /// Classifies saved drafts against the current files on disk.
+    func triage(read: (URL) -> String? = { try? FileLoader.read($0).text }) -> Triage {
+        var result = Triage()
+        for entry in entries() {
+            let url = URL(fileURLWithPath: entry.path)
+            guard FileManager.default.fileExists(atPath: entry.path), let current = read(url) else {
+                result.unavailable.append(entry)
+                continue
+            }
+            if LineEndings.parse(current).normalized == entry.text {
+                result.matching.append(entry)
+            } else {
+                result.recoverable.append(entry)
+            }
+        }
+        return result
+    }
 }

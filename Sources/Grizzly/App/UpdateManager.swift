@@ -207,8 +207,35 @@ final class UpdateManager: ObservableObject {
               UpdateCheck.normalized(info?["CFBundleShortVersionString"] as? String ?? "") == expected else {
             throw UpdateError(message: L("Скачанное приложение не совпало с анонсированной версией."))
         }
+        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged.path]) else {
+            throw UpdateError(message: L("Подпись скачанного приложения повреждена. Обновление не установлено."))
+        }
+        if let expectedTeam = teamIdentifier(of: Bundle.main.bundleURL),
+           teamIdentifier(of: staged) != expectedTeam {
+            throw UpdateError(message: L("Издатель скачанного приложения не совпал. Обновление не установлено."))
+        }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", staged.path])
         return staged
+    }
+
+    /// Reads the signing TeamIdentifier of an app bundle, or nil for ad-hoc / unsigned bundles.
+    nonisolated private static func teamIdentifier(of app: URL) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        p.arguments = ["-dvv", app.path]
+        let err = Pipe()
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = err
+        do { try p.run() } catch { return nil }
+        p.waitUntilExit()
+        guard p.terminationStatus == 0,
+              let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") where line.hasPrefix("TeamIdentifier=") {
+            let value = String(line.dropFirst("TeamIdentifier=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty || value == "not set" ? nil : value
+        }
+        return nil
     }
 
     /// Runs a tool and waits for it, but never forever: a stuck helper must not leave the update on "Installing…".

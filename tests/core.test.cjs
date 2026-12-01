@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'renderer', '
 const ctx = { crypto: { randomUUID: () => 'id' }, console };
 vm.createContext(ctx);
 // Top-level const/function declarations are exposed through a trailing expression.
-const api = vm.runInContext(`${src}\n({ fileTypeOf, baseName, MarkdownParser, CSV, makeDocument, plain, Syntax, fenceType, Searcher, LineEndings, TextSearch, Outline, LineDiff })`, ctx);
+const api = vm.runInContext(`${src}\n({ fileTypeOf, baseName, MarkdownParser, CSV, makeDocument, plain, Syntax, fenceType, Searcher, LineEndings, TextSearch, Outline, LineDiff, triageRecovery })`, ctx);
 
 test('file types by extension', () => {
   assert.strictEqual(api.fileTypeOf('a/b/Notes.MD'), 'markdown');
@@ -247,4 +247,33 @@ test('fuzzing: parsers survive random and hostile input', () => {
     for (const type of types) api.Syntax.spans(line, type);
   }
   assert.ok(Date.now() - started < 60000, 'bounded time');
+});
+
+test('case-insensitive search and replace preserves Unicode offsets (İxy)', () => {
+  const text = 'İxy';
+  const hits = api.TextSearch.matches('x', text, { caseSensitive: false, wholeWord: false, regex: false });
+  assert.strictEqual(hits.length, 1);
+  assert.strictEqual(hits[0].start, 1);
+  assert.strictEqual(hits[0].end, 2);
+  const edits = api.TextSearch.edits('x', 'z', text, { caseSensitive: false, wholeWord: false, regex: false });
+  let out = text;
+  for (let i = edits.length - 1; i >= 0; i--) out = out.slice(0, edits[i].start) + edits[i].text + out.slice(edits[i].end);
+  assert.strictEqual(out, 'İzy');
+});
+
+test('triageRecovery keeps drafts whose source file is unavailable', () => {
+  const entries = [
+    { path: '/a/same.md', text: 'same' },
+    { path: '/a/edited.md', text: 'draft' },
+    { path: '/Volumes/USB/gone.md', text: 'precious' },
+  ];
+  const reads = [
+    { ok: true, text: 'same\r\n'.replace('\r\n', '') },
+    { ok: true, text: 'old' },
+    { ok: false, code: 'ENOENT' },
+  ];
+  const tr = api.triageRecovery(entries, reads);
+  assert.deepStrictEqual(Array.from(tr.matching, (e) => e.path), ['/a/same.md']);
+  assert.deepStrictEqual(Array.from(tr.recoverable, (e) => e.path), ['/a/edited.md']);
+  assert.deepStrictEqual(Array.from(tr.unavailable, (e) => e.path), ['/Volumes/USB/gone.md']);
 });

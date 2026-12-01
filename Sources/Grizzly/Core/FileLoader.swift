@@ -11,6 +11,37 @@ enum FileLoader {
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
         if size > maxFileSize { throw CocoaError(.fileReadTooLarge) }
         let data = try Data(contentsOf: url)
+        return try decode(data)
+    }
+
+    /// Reads at most `maxBytes` bytes from a file (used by Quick Look so huge logs are never loaded in full).
+    static func readPrefix(_ url: URL, maxBytes: Int) throws -> (text: String, encoding: String, truncated: Bool) {
+        if url.pathExtension.lowercased() == "rtf" {
+            let (text, enc) = try read(url)
+            if text.utf8.count > maxBytes { return (String(text.prefix(maxBytes)), enc, true) }
+            return (text, enc, false)
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let raw = try handle.read(upToCount: maxBytes + 1) ?? Data()
+        let truncated = raw.count > maxBytes
+        var data = truncated ? raw.prefix(maxBytes) : raw
+        // Avoid splitting a multi-byte UTF-8 sequence at the cut boundary.
+        if truncated && !(data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])) {
+            var trim = 0
+            while trim < 4 && !data.isEmpty {
+                let last = data[data.index(before: data.endIndex)]
+                if last & 0x80 == 0 { break }
+                data = data.dropLast()
+                trim += 1
+                if last & 0xC0 == 0xC0 { break }
+            }
+        }
+        let (text, enc) = try decode(Data(data))
+        return (text, enc, truncated)
+    }
+
+    private static func decode(_ data: Data) throws -> (text: String, encoding: String) {
         if data.starts(with: [0xEF, 0xBB, 0xBF]), let s = String(data: data.dropFirst(3), encoding: .utf8) {
             return (s, "UTF-8")
         }
@@ -22,6 +53,18 @@ enum FileLoader {
         if let best = detectCyrillic(data) { return best }
         if let s = String(data: data, encoding: .isoLatin1) { return (s, "ISO-8859-1") }
         throw CocoaError(.fileReadInapplicableStringEncoding)
+    }
+
+    /// True when the file on disk has changed since `expectedModified` and its normalized text differs from `baseNormalized`.
+    static func hasExternalChange(at url: URL, since expectedModified: Date?, baseNormalized: String) -> Bool {
+        guard let expectedModified else { return false }
+        let current = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        guard let current, current != expectedModified else { return false }
+        guard let loaded = try? read(url) else { return true }
+        let normalized = loaded.text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        return normalized != baseNormalized
     }
 
     /// Files above this size are refused: the editor keeps several copies of the text in memory.
@@ -112,8 +155,9 @@ enum FileLoader {
             _ = try fm.replaceItemAt(target, withItemAt: temp)
         } catch {
             try? fm.removeItem(at: temp)
-            // The folder may not allow new files (a read-only folder with a writable file): write in place.
-            try data.write(to: target)
+            // Never fall back to writing in place: if the disk is full or the write fails mid-way,
+            // the original file would be truncated. Keep the original intact and let the caller offer a copy.
+            throw error
         }
     }
 }

@@ -468,5 +468,54 @@ check(hostile.truncated, "too-deep paths mark the listing as truncated")
 check(!hostile.entries.contains { $0.name == ".." } && hostile.entries.contains { $0.name == "etc" }, "'..' never becomes a folder")
 check(hostile.entries.allSatisfy { $0.name.count <= ContentsLister.nameLimit }, "long names are shortened")
 
+// Audit regressions: external change detection, atomic replace failure safety, bounded prefix read, recovery triage
+do {
+    let extFile = dir.appendingPathComponent("external.md")
+    try "v1\n".write(to: extFile, atomically: true, encoding: .utf8)
+    let m1 = (try? FileManager.default.attributesOfItem(atPath: extFile.path))?[.modificationDate] as? Date
+    check(!FileLoader.hasExternalChange(at: extFile, since: m1, baseNormalized: "v1\n"), "unchanged file has no external change")
+    try "v2\n".write(to: extFile, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 5)], ofItemAtPath: extFile.path)
+    check(FileLoader.hasExternalChange(at: extFile, since: m1, baseNormalized: "v1\n"), "modified file is detected as external change")
+
+    // Atomic replacement failure must preserve original file rather than truncating in place
+    let roDir = dir.appendingPathComponent("ro-dir")
+    try FileManager.default.createDirectory(at: roDir, withIntermediateDirectories: true)
+    let roFile = roDir.appendingPathComponent("keep.txt")
+    try "original".write(to: roFile, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roDir.path)
+    var threw = false
+    do { try FileLoader.replaceFile(at: roFile, with: Data("overwritten".utf8)) } catch { threw = true }
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roDir.path)
+    check(threw, "replaceFile throws when atomic replacement fails")
+    check((try? String(contentsOf: roFile, encoding: .utf8)) == "original", "original file stays intact on atomic replace failure")
+
+    // Bounded prefix read for Quick Look
+    let bigFile = dir.appendingPathComponent("prefix.txt")
+    try String(repeating: "Привет ", count: 200).write(to: bigFile, atomically: true, encoding: .utf8)
+    let pref = try FileLoader.readPrefix(bigFile, maxBytes: 50)
+    check(pref.truncated && pref.text.utf8.count <= 50 && !pref.text.isEmpty, "readPrefix truncates cleanly without splitting UTF-8")
+    let smallPref = try FileLoader.readPrefix(extFile, maxBytes: 1024)
+    check(!smallPref.truncated && smallPref.text == "v2\n", "readPrefix returns full small file without truncation")
+
+    // Recovery triage: missing source file must never be auto-deleted
+    let triageStore = DraftStore(directory: dir.appendingPathComponent("triage-rec"))
+    let avail = dir.appendingPathComponent("avail.md")
+    try "disk".write(to: avail, atomically: true, encoding: .utf8)
+    let sameFile = dir.appendingPathComponent("same.md")
+    try "same".write(to: sameFile, atomically: true, encoding: .utf8)
+    let missing = dir.appendingPathComponent("missing-drive/note.md")
+    triageStore.save(path: avail.path, text: "edited")
+    triageStore.save(path: sameFile.path, text: "same")
+    triageStore.save(path: missing.path, text: "precious draft")
+    let tr = triageStore.triage()
+    check(tr.matching.map(\.path) == [sameFile.path], "triage marks identical draft as matching")
+    check(tr.recoverable.map(\.path) == [avail.path], "triage marks differing draft as recoverable")
+    check(tr.unavailable.map(\.path) == [missing.path], "triage keeps missing-source draft in unavailable")
+    check(triageStore.entries().contains { $0.path == missing.path }, "unavailable draft is never auto-deleted")
+} catch {
+    check(false, "audit regression tests threw: \(error)")
+}
+
 try? FileManager.default.removeItem(at: dir)
 exit(failures == 0 ? 0 : 1)

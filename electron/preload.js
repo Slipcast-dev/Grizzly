@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   openFolderDialog: () => ipcRenderer.invoke('dialog:openFolder'),
   scanDir: (dir) => ipcRenderer.invoke('fs:scanDir', dir),
   readFile: (file) => ipcRenderer.invoke('file:read', file),
-  writeFile: (file, text, encoding) => ipcRenderer.invoke('file:write', file, text, encoding),
+  writeFile: (file, text, encoding, expectedMtimeMs) => ipcRenderer.invoke('file:write', file, text, encoding, expectedMtimeMs),
   saveAs: (name, text, encoding, dir) => ipcRenderer.invoke('dialog:saveAs', name, text, encoding, dir),
   confirmSave: (name) => ipcRenderer.invoke('dialog:confirmSave', name),
   setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
@@ -24,7 +24,11 @@ contextBridge.exposeInMainWorld('api', {
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
   onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (_e, progress) => cb(progress)),
-  pathForFile: (file) => webUtils.getPathForFile(file),
+  pathForFile: (file) => {
+    const p = webUtils.getPathForFile(file);
+    if (p) ipcRenderer.sendSync('file:approveDrop', p);
+    return p;
+  },
   onMenu: (cb) => ipcRenderer.on('menu', (_e, action) => cb(action)),
   onOpenFiles: (cb) => ipcRenderer.on('open-files', (_e, paths) => cb(paths)),
   saveSession: (session) => ipcRenderer.invoke('session:save', session),

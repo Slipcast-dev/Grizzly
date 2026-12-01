@@ -455,6 +455,20 @@ function askConfirm(title, body, confirmLabel) {
   });
 }
 
+/** A multi-choice in-app dialog. Each button is { label, value, primary? }. Resolves to value or null on backdrop click. */
+function askChoice(title, body, buttons) {
+  return new Promise((resolve) => {
+    const done = (v) => { back.remove(); resolve(v); };
+    const back = h('div', { class: 'modal-back modal-ask', onmousedown: (e) => { if (e.target === e.currentTarget) done(null); } },
+      h('div', { class: 'dialog small' },
+        h('div', { class: 'dialog-title' }, title),
+        h('div', { class: 'dialog-body' }, body),
+        h('div', { class: 'dialog-actions btn-row' },
+          ...buttons.map((b) => h('button', { class: b.primary ? 'btn primary' : 'btn', onclick: () => done(b.value) }, b.label)))));
+    $('overlay-root').append(back);
+  });
+}
+
 async function newTag(forFile) {
   const name = await askText(t('Новый тег'), '', t('Создать'));
   const tag = name && Library.createTag(name);

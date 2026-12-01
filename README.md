@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="Grizzly — a fast, calm reader and editor for Markdown and text" width="100%">
+  <img src="resources/assets/banner.svg" alt="Grizzly — a fast, calm reader and editor for Markdown and text" width="100%">
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="docs/README.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a>
+  <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="Документация/README.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 ---
@@ -23,13 +23,13 @@ would like to read it, lets you format it without seeing a line of markup, and g
 (SwiftUI); the Windows app is a portable Electron port (see the [changelog](CHANGELOG.md) for what is macOS-only).
 
 <p align="center">
-  <img src="docs/assets/features.svg" alt="Features: format and read Markdown, User and Developer modes, tabs and split view, themes and languages" width="100%">
+  <img src="resources/assets/features.svg" alt="Features: format and read Markdown, User and Developer modes, tabs and split view, themes and languages" width="100%">
 </p>
 
 ## Download
 
 <p align="center">
-  <img src="docs/assets/downloads.svg" alt="Downloads: macOS Apple Silicon, macOS Intel, Windows x64" width="100%">
+  <img src="resources/assets/downloads.svg" alt="Downloads: macOS Apple Silicon, macOS Intel, Windows x64" width="100%">
 </p>
 
 Get the files from the **[latest release](https://github.com/Slipcast-dev/Grizzly/releases/latest)**.
@@ -42,7 +42,7 @@ Get the files from the **[latest release](https://github.com/Slipcast-dev/Grizzl
 
 > [!IMPORTANT]
 > The builds are **not code-signed or notarized**. macOS Gatekeeper and Windows SmartScreen will warn on first
-> launch. See [Installation](docs/en/installation.md) for the exact steps, and verify the SHA-256 checksums
+> launch. See [Documentation](Документация/01-Описание-проекта.md) for the exact steps, and verify the SHA-256 checksums
 > published in the release notes before running anything you downloaded.
 
 ## Features
@@ -78,7 +78,7 @@ Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml 
 ## Quick start
 
 1. Download the file for your platform from the [release page](https://github.com/Slipcast-dev/Grizzly/releases/latest).
-2. Follow [Installation](docs/en/installation.md).
+2. Follow the installation steps in [Documentation](Документация/01-Описание-проекта.md).
 3. Open a file (`⌘O` / `Ctrl+O`) or drag it onto the window. Try the files in [`samples/`](samples).
 
 ## Keyboard shortcuts
@@ -99,7 +99,7 @@ Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml 
 | Larger / smaller text | `⌘+` / `⌘-` | `Ctrl++` / `Ctrl+-` |
 | Bold / italic / underline (macOS) | `⌘B` / `⌘I` / `⌘U` | — |
 
-More in the [User guide](docs/en/usage.md).
+More in [Documentation](Документация/01-Описание-проекта.md).
 
 ## Privacy and security
 
@@ -117,7 +117,7 @@ privately — see [SECURITY.md](SECURITY.md).
 cd electron && npm ci && npm run dist
 ```
 
-Details: [Building](docs/en/building.md) · Design notes: [Architecture](docs/en/architecture.md).
+Details: [Documentation](Документация/README.md) · [Developer & Agent Handoff](Документация/03-Handoff-для-агентов.md).
 
 ## Contributing
 
