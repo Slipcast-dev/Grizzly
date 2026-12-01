@@ -3,7 +3,9 @@
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.0.1] - 2026-12-01 — Forest
+
+> Security, data-safety and reliability update in the **3.x «Forest»** line for both macOS and Windows, plus consolidated project documentation.
 
 ### Fixed
 - **Save conflict protection** (macOS & Windows): saving checks whether the file on disk changed since it was loaded; on conflict the draft is persisted to crash recovery and the user is offered *Compare…* or *Save a Copy…* instead of overwriting external edits.

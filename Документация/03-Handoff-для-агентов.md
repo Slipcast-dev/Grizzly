@@ -6,9 +6,9 @@
 
 ## 3.1. Текущее состояние проекта
 
-- **Версия:** `3.0.0` ([VERSION](../VERSION)), кодовое имя линейки — `Forest` ([CODENAME](../CODENAME)).
-- **Ветка:** `main` (синхронизирована с `origin/main`).
-- **Что сделано в последнем цикле (после тега `v3.0.0`, секция `[Unreleased]` в [CHANGELOG.md](../CHANGELOG.md)):**
+- **Версия:** `3.0.1` ([VERSION](../VERSION)), кодовое имя линейки — `Forest` ([CODENAME](../CODENAME)).
+- **Ветка:** `main` (синхронизирована с `origin/main`, тег `v3.0.1`).
+- **Что сделано в релизе `3.0.1 Forest` (01.12.2026, см. [CHANGELOG.md](../CHANGELOG.md)):**
   1. Проведён и полностью закрыт аудит безопасности и отказоустойчивости (macOS + Quick Look + Electron):
      - Защита внешних правок при сохранении (`FileLoader.hasExternalChange`, `fileio.replaceFileIfUnchanged` / `ECONFLICT`, диалог *Сравнить… / Сохранить копию…*).
      - Защита черновиков crash recovery при недоступном исходнике (`DraftStore.triage`, `triageRecovery` — больше не удаляют черновик при `ENOENT`).
@@ -28,7 +28,7 @@
 
 ```text
 Grizzly/
-├── VERSION, CODENAME                # Единый источник версии (3.0.0) и имени линейки (Forest)
+├── VERSION, CODENAME                # Единый источник версии (3.0.1) и имени линейки (Forest)
 ├── Package.swift                    # Вспомогательный SwiftPM-манифест для IDE (релиз собирает build-app.sh)
 ├── Sources/Grizzly/                 # Нативное macOS-приложение (SwiftUI / AppKit, ~10.4k строк)
 │   ├── App/                         # GrizzlyApp, AppState, Settings, Theme, Export, UpdateManager, FileAssociation

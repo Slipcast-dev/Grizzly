@@ -1,6 +1,6 @@
 # Документация проекта Grizzly
 
-Актуальная документация **Grizzly 3.0.0 Forest** (macOS SwiftUI + Windows Electron), обновлённая с учётом аудита безопасности и отказоустойчивости от 01.12.2026.
+Актуальная документация **Grizzly 3.0.1 Forest** (macOS SwiftUI + Windows Electron), обновлённая с учётом аудита безопасности и отказоустойчивости от 01.12.2026.
 
 | Файл | Назначение |
 |---|---|
@@ -12,7 +12,7 @@
 
 ## Связанные файлы в корне репозитория
 - [README.ru.md](../README.ru.md) / [README.md](../README.md) — публичная визитка репозитория на русском и английском.
-- [CHANGELOG.md](../CHANGELOG.md) — история релизов и невыпущенных изменений (`[Unreleased]`).
+- [CHANGELOG.md](../CHANGELOG.md) — история релизов.
 - [SECURITY.md](../SECURITY.md) — политика раскрытия уязвимостей и проверки контрольных сумм.
 - [CONTRIBUTING.md](../CONTRIBUTING.md) и [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — правила участия в разработке.
 - [LICENSE](../LICENSE) — проприетарная лицензия Grizzly © 2026 Slipcast-dev.

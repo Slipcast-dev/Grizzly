@@ -36,9 +36,9 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 
 | Платформа | Файл | Примечание |
 |---|---|---|
-| macOS 13+, Apple Silicon | `Grizzly-3.0.0-arm64.dmg` | Перетащите *Grizzly* в *Программы* |
-| macOS 13+, Intel | `Grizzly-3.0.0-x64.dmg` | Перетащите *Grizzly* в *Программы* |
-| Windows 10/11, x64 | `Grizzly-3.0.0-portable.exe` | Без установки |
+| macOS 13+, Apple Silicon | `Grizzly-3.0.1-arm64.dmg` | Перетащите *Grizzly* в *Программы* |
+| macOS 13+, Intel | `Grizzly-3.0.1-x64.dmg` | Перетащите *Grizzly* в *Программы* |
+| Windows 10/11, x64 | `Grizzly-3.0.1-portable.exe` | Без установки |
 
 > [!IMPORTANT]
 > Сборки **не подписаны и не нотаризованы**. macOS (Gatekeeper) и Windows (SmartScreen) покажут предупреждение
@@ -52,7 +52,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 - **Вложения** (macOS) — фото, видео, PDF, любые файлы и ссылки на сайты: скрепкой, перетаскиванием или вставкой картинки из буфера. Файлы копируются рядом с документом в `<имя>.assets`.
 - **Новый файл** — `⌘N` / `Ctrl+N`: выберите имя, папку и формат; файл создаётся с небольшим шаблоном и открывается для правки.
 - **Сохранение не меняет файл** — исходная кодировка (UTF-8 с BOM и без, UTF-16,
-  Windows-1251, ISO-8859-1) сохраняется (если в файл не помещаются эмодзи, предложим UTF-8). «Отменить» откатывает по одному слову; орфография и грамматика проверяются на русском и английском (Markdown, TXT, RTF, TeX).
+  Windows-1251, KOI8-R, CP866, ISO-8859-1) сохраняется (если в файл не помещаются эмодзи, предложим UTF-8). «Отменить» откатывает по одному слову; орфография и грамматика проверяются на русском и английском (Markdown, TXT, RTF, TeX).
 - **Таблицы CSV / TSV** с автоопределением разделителя.
 - **Сохранить как…** — копия файла в любом поддерживаемом формате и в выбранном месте, оригинал не меняется.
 - **Поиск и замена** с подсветкой по мере ввода, учётом регистра, словом целиком и регулярными выражениями; **оглавление** (заголовки и объявления в коде); **палитра команд** (`⌘⇧P`).
@@ -72,7 +72,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 - **Выбор программы по умолчанию** (macOS) — Настройки → Типы файлов назначают Grizzly для нужных расширений.
 - Интерфейс на **русском и английском**.
 
-Поддерживаемые расширения: `md markdown mdown txt text log json yaml yml csv tsv xml html htm ini conf toml tex rtf` и исходный код: `py pyw swift c h cpp cc cxx hpp hh hxx cs js mjs cjs jsx ts tsx css scss php`.
+Поддерживаемые расширения: `md markdown mdown txt text log json yaml yml csv tsv xml html htm ini conf toml tex rtf` и исходный код: `py pyw swift c h cpp cc cxx hpp hh hxx cs js mjs cjs jsx ts tsx css scss php go rs java kt kts sql sh bash zsh rb`.
 
 ## Быстрый старт
 
