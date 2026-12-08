@@ -24,6 +24,20 @@ enum HTMLRenderer {
         mark.orange { background: rgba(255,176,112,.45); } mark.mint { background: rgba(143,227,192,.45); }
         mark.blue { background: rgba(142,197,255,.45); }
         .note { opacity: .6; font-size: 12px; margin-top: 18px; }
+        .ct-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(127,127,127,.25); }
+        .ct-title { font-size: 1.25em; font-weight: 600; margin: 0 0 4px; word-break: break-word; }
+        .ct-meta { opacity: .65; font-size: 13px; }
+        .ct-tree { list-style: none; margin: 0; padding: 0; }
+        .ct-tree ul { list-style: none; margin: 0; padding-left: 18px; }
+        .ct-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 6px; border-radius: 5px; }
+        .ct-row:hover { background: rgba(127,127,127,.10); }
+        .ct-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ct-size { opacity: .6; font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+        details > summary { cursor: pointer; list-style: none; }
+        details > summary::-webkit-details-marker { display: none; }
+        details > summary .ct-twist::before { content: "▸ "; opacity: .55; }
+        details[open] > summary .ct-twist::before { content: "▾ "; opacity: .55; }
+        .ct-empty { opacity: .65; padding: 18px 0; }
         </style></head><body>\(body)</body></html>
         """
     }
@@ -139,5 +153,49 @@ enum HTMLRenderer {
             s = s.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
         return links(s)
+    }
+
+    static func contents(name: String, listing: ContentsListing) -> String {
+        var meta: [String] = ["Файлов / Files: \(listing.files)", "Папок / Folders: \(listing.folders)"]
+        if listing.size > 0 {
+            meta.append(ByteCountFormatter.string(fromByteCount: listing.size, countStyle: .file))
+        }
+        if listing.truncated {
+            meta.append("показано не всё / truncated")
+        }
+        var out = "<div class=\"ct-head\"><div class=\"ct-title\">\(escape(name))</div><div class=\"ct-meta\">\(escape(meta.joined(separator: " · ")))</div></div>"
+        if listing.entries.isEmpty {
+            return out + "<div class=\"ct-empty\">Пусто / Empty</div>"
+        }
+        func renderNodes(_ entries: [ContentEntry], depth: Int) -> String {
+            var html = depth == 0 ? "<ul class=\"ct-tree\">" : "<ul>"
+            for entry in entries {
+                let sizeText = (entry.size.map { $0 > 0 || !entry.isDirectory ? ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) : "" }) ?? ""
+                let sizeSpan = sizeText.isEmpty ? "" : "<span class=\"ct-size\">\(escape(sizeText))</span>"
+                if entry.isDirectory {
+                    let kids = entry.children ?? []
+                    if kids.isEmpty {
+                        html += "<li><div class=\"ct-row\"><span class=\"ct-name\">📁 \(escape(entry.name))</span>\(sizeSpan)</div></li>"
+                    } else {
+                        let openAttr = depth == 0 ? " open" : ""
+                        html += "<li><details\(openAttr)><summary><div class=\"ct-row\"><span class=\"ct-name\"><span class=\"ct-twist\"></span>📁 \(escape(entry.name))</span>\(sizeSpan)</div></summary>"
+                        html += renderNodes(kids, depth: depth + 1)
+                        html += "</details></li>"
+                    }
+                } else {
+                    html += "<li><div class=\"ct-row\"><span class=\"ct-name\">📄 \(escape(entry.name))</span>\(sizeSpan)</div></li>"
+                }
+            }
+            return html + "</ul>"
+        }
+        out += renderNodes(listing.entries, depth: 0)
+        return out
+    }
+
+    static func contentsUnavailable(name: String, size: Int64?) -> String {
+        let sizeLine = size.map { "<div class=\"ct-meta\">\(escape(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)))</div>" } ?? ""
+        return "<div class=\"ct-head\"><div class=\"ct-title\">\(escape(name))</div>\(sizeLine)</div>"
+            + "<p class=\"note\">Содержимое этого формата недоступно в песочнице Quick Look. Откройте файл в Grizzly, чтобы посмотреть список файлов внутри.</p>"
+            + "<p class=\"note\">Contents of this format cannot be read inside the Quick Look sandbox. Open the file in Grizzly to inspect its contents.</p>"
     }
 }

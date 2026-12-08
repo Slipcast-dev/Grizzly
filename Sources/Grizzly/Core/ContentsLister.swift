@@ -97,7 +97,16 @@ enum ContentsLister {
 
     // MARK: Archives
 
+    static let zipExtensions: Set<String> = ["zip", "jar", "war", "apk", "epub"]
+
     static func listArchive(_ url: URL, limit: Int = archiveLimit) throws -> ContentsListing {
+        let ext = url.pathExtension.lowercased()
+        if zipExtensions.contains(ext), let listing = listZip(url, limit: limit) {
+            return listing
+        }
+        if ext == "tar", let listing = listTar(url, limit: limit) {
+            return listing
+        }
         let result = try run("/usr/bin/bsdtar", ["-tvf", url.path], timeout: 30, lineLimit: limit + 1)
         let items = parseTarListing(String(decoding: result.out, as: UTF8.self))
         if items.isEmpty {
@@ -105,6 +114,160 @@ enum ContentsLister {
         }
         var listing = tree(from: Array(items.prefix(limit)))
         listing.truncated = listing.truncated || result.cut || items.count > limit
+        return listing
+    }
+
+    /// Reads a ZIP file's Central Directory directly in pure Swift (no subprocess, works inside App Sandbox).
+    /// Returns nil for ZIP64 or non-standard archives so the caller can fall back to `bsdtar`.
+    static func listZip(_ url: URL, limit: Int = archiveLimit) -> ContentsListing? {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let fileSize = try? fh.seekToEnd(), fileSize >= 22 else { return nil }
+
+        let tailSize = min(fileSize, UInt64(65535 + 22))
+        let tailOffset = fileSize - tailSize
+        guard (try? fh.seek(toOffset: tailOffset)) != nil,
+              let tail = try? fh.read(upToCount: Int(tailSize)),
+              tail.count >= 22 else { return nil }
+
+        func u16(_ d: Data, _ i: Int) -> UInt16 {
+            UInt16(d[d.startIndex + i]) | (UInt16(d[d.startIndex + i + 1]) << 8)
+        }
+        func u32(_ d: Data, _ i: Int) -> UInt32 {
+            UInt32(d[d.startIndex + i])
+                | (UInt32(d[d.startIndex + i + 1]) << 8)
+                | (UInt32(d[d.startIndex + i + 2]) << 16)
+                | (UInt32(d[d.startIndex + i + 3]) << 24)
+        }
+
+        // Locate End of Central Directory (EOCD) signature: PK\x05\x06 (0x06054b50)
+        var eocdPos: Int?
+        var i = tail.count - 22
+        while i >= 0 {
+            if u32(tail, i) == 0x06054b50 {
+                let commentLen = Int(u16(tail, i + 20))
+                if i + 22 + commentLen == tail.count {
+                    eocdPos = i
+                    break
+                }
+            }
+            i -= 1
+        }
+        guard let eocd = eocdPos else { return nil }
+
+        let totalEntries = u16(tail, eocd + 10)
+        let cdSize = u32(tail, eocd + 12)
+        let cdOffset = u32(tail, eocd + 16)
+        // ZIP64 sentinel values: let bsdtar handle it.
+        if totalEntries == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF { return nil }
+        guard UInt64(cdOffset) + UInt64(cdSize) <= fileSize else { return nil }
+        // Guard against huge central directories in memory.
+        guard cdSize <= 32_000_000 else { return nil }
+
+        guard (try? fh.seek(toOffset: UInt64(cdOffset))) != nil,
+              let cd = try? fh.read(upToCount: Int(cdSize)),
+              cd.count == Int(cdSize) else { return nil }
+
+        var items: [Item] = []
+        var truncated = false
+        var pos = 0
+        while pos + 46 <= cd.count {
+            guard u32(cd, pos) == 0x02014b50 else { break }
+            let uncompSize = u32(cd, pos + 24)
+            let nameLen = Int(u16(cd, pos + 28))
+            let extraLen = Int(u16(cd, pos + 30))
+            let commentLen = Int(u16(cd, pos + 32))
+            let nextPos = pos + 46 + nameLen + extraLen + commentLen
+            guard nextPos <= cd.count else { break }
+
+            if items.count >= limit { truncated = true; break }
+
+            let nameData = cd.subdata(in: (pos + 46)..<(pos + 46 + nameLen))
+            var path = String(data: nameData, encoding: .utf8)
+                ?? String(data: nameData, encoding: .isoLatin1)
+                ?? ""
+            while path.hasPrefix("./") { path.removeFirst(2) }
+            let isDir = path.hasSuffix("/")
+            while path.hasSuffix("/") { path.removeLast() }
+            if !path.isEmpty && path != "." && !path.hasPrefix("__MACOSX/") && path != "__MACOSX" {
+                items.append(Item(path: path, isDirectory: isDir, size: isDir ? nil : Int64(uncompSize)))
+            }
+            pos = nextPos
+        }
+
+        var listing = tree(from: items)
+        listing.truncated = listing.truncated || truncated
+        return listing
+    }
+
+    /// Reads an uncompressed TAR archive incrementally in pure Swift (no subprocess, works inside App Sandbox).
+    static func listTar(_ url: URL, limit: Int = archiveLimit) -> ContentsListing? {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let fileSize = try? fh.seekToEnd(), fileSize >= 512 else { return nil }
+        guard (try? fh.seek(toOffset: 0)) != nil else { return nil }
+
+        func cString(_ d: Data, _ start: Int, _ len: Int) -> String {
+            let slice = d.subdata(in: start..<(start + len))
+            let trimmed = slice.prefix(while: { $0 != 0 })
+            return String(data: trimmed, encoding: .utf8) ?? String(data: trimmed, encoding: .isoLatin1) ?? ""
+        }
+
+        var items: [Item] = []
+        var truncated = false
+        var offset: UInt64 = 0
+        var nextLongName: String?
+
+        while offset + 512 <= fileSize {
+            guard (try? fh.seek(toOffset: offset)) != nil,
+                  let header = try? fh.read(upToCount: 512),
+                  header.count == 512 else { break }
+            // Two zero blocks mark the end of a TAR archive.
+            if header.allSatisfy({ $0 == 0 }) { break }
+
+            let sizeStr = cString(header, 124, 12).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let size = UInt64(sizeStr.isEmpty ? "0" : sizeStr, radix: 8) else { return nil }
+            let typeFlag = header[156]
+            let dataBlocks = ((size + 511) / 512) * 512
+            let nextOffset = offset + 512 + dataBlocks
+
+            // GNU LongName ('L'): data block holds the full path for the next entry.
+            if typeFlag == 76, size > 0, size < 65536 {
+                if let nameData = try? fh.read(upToCount: Int(size)) {
+                    nextLongName = cString(nameData, 0, nameData.count)
+                }
+                offset = nextOffset
+                continue
+            }
+            // Skip PAX extended headers ('x', 'g').
+            if typeFlag == 120 || typeFlag == 103 {
+                offset = nextOffset
+                continue
+            }
+
+            if items.count >= limit { truncated = true; break }
+
+            var path: String
+            if let long = nextLongName {
+                path = long
+                nextLongName = nil
+            } else {
+                let name = cString(header, 0, 100)
+                let magic = cString(header, 257, 6)
+                let prefix = magic.hasPrefix("ustar") ? cString(header, 345, 155) : ""
+                path = prefix.isEmpty ? name : "\(prefix)/\(name)"
+            }
+            while path.hasPrefix("./") { path.removeFirst(2) }
+            let isDir = typeFlag == 53 || path.hasSuffix("/") // '5' == 53
+            while path.hasSuffix("/") { path.removeLast() }
+            if !path.isEmpty && path != "." {
+                items.append(Item(path: path, isDirectory: isDir, size: isDir ? nil : Int64(size)))
+            }
+            offset = nextOffset
+        }
+
+        var listing = tree(from: items)
+        listing.truncated = listing.truncated || truncated
         return listing
     }
 
