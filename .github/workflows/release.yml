@@ -1,0 +1,193 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_v4:
+        description: "Publish v4.0.0 release (macOS + Windows) as Latest"
+        type: boolean
+        default: true
+      publish_linux:
+        description: "Upload Linux 1.0.0 assets to linux-v1.0.0"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Apple Silicon (arm64) DMG
+        run: |
+          ARCH=arm64 OUT=build-arm64 ./scripts/build-app.sh
+          ARCH=arm64 OUT=build-arm64 ./scripts/make-dmg.sh
+      - name: Build Intel (x64) DMG
+        run: |
+          ARCH=x86_64 OUT=build-x64 ./scripts/build-app.sh
+          ARCH=x64 OUT=build-x64 ./scripts/make-dmg.sh
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-builds
+          path: |
+            build-arm64/Grizzly-*.dmg
+            build-x64/Grizzly-*.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: electron
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - run: npm ci
+      - name: Build Windows portable exe
+        run: npm run dist
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: electron/dist/Grizzly-*-portable.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: electron
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - run: npm ci
+      - name: Build Linux 1.0.0 AppImage and deb
+        run: npm run dist:linux
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-builds
+          path: |
+            electron/dist/Grizzly-1.0.0-*.AppImage
+            electron/dist/Grizzly-1.0.0-*.deb
+
+  publish:
+    needs: [build-macos, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Show artifacts and SHA-256
+        run: |
+          ls -lh release-assets
+          (cd release-assets && sha256sum *)
+
+      - name: Upload Linux 1.0.0 assets to linux-v1.0.0
+        if: ${{ inputs.publish_linux }}
+        run: |
+          APPIMAGE_SHA=$(sha256sum release-assets/Grizzly-1.0.0-x86_64.AppImage | awk '{print $1}')
+          DEB_SHA=$(sha256sum release-assets/Grizzly-1.0.0-amd64.deb | awk '{print $1}')
+
+          sed 's/^          //' > /tmp/linux-notes.md <<EOF
+          Первый официальный релиз **Grizzly для Linux (\`1.0.0\`)** — быстрой, спокойной и полностью локальной читалки и редактора Markdown, обычного текста, таблиц CSV/TSV и исходного кода (15+ языков).
+
+          ### Установка
+
+          #### AppImage (любой Linux x64, портативно)
+          \`\`\`bash
+          chmod +x Grizzly-1.0.0-x86_64.AppImage
+          ./Grizzly-1.0.0-x86_64.AppImage
+          \`\`\`
+          *(На дистрибутивах без FUSE2 запускайте с флагом \`--appimage-extract-and-run\`.)*
+
+          #### Debian / Ubuntu (\`.deb\`, x64)
+          \`\`\`bash
+          sudo apt install ./Grizzly-1.0.0-amd64.deb
+          \`\`\`
+          После установки приложение доступно из меню приложений и командой \`grizzly\`. Данные пользователя хранятся в \`~/.config/Grizzly\`.
+
+          ### Что внутри
+          - **Режимы Чтение / Исходник / Правка** с панелью форматирования Markdown, режимом **Фокуса**, прокруткой **«Печатная машинка»** и **синхронной прокруткой** в сплит-режиме.
+          - **Markdown-расширения:** выноски (\`> [!NOTE/TIP/WARNING/IMPORTANT/CAUTION]\`), карточка YAML frontmatter с индексацией \`tags:\`, \`[[вики-ссылки]]\` с автодополнением и **Backlinks**, кликабельные сноски (\`[^1]\`), кнопка **Копировать** и бейдж языка у блоков кода.
+          - **Продуктивность:** полнотекстовый поиск по библиотеке (\`Ctrl+Shift+F\`), **Перейти к строке** (\`Ctrl+L\`), **Палитра команд** (\`Ctrl+Shift+P\`), закрепление вкладок (\`Pin\`), шаблоны и **Ежедневная заметка**, сравнение двух открытых файлов (Myers diff \`O((N+M)D)\`).
+          - **CSV / TSV и логи:** неразрушающая сортировка столбцов и живой фильтр строк, режим **Хвост лога (\`Tail\`)**.
+          - **Производительность и надёжность:** асинхронный файловый I/O (\`fs.promises\`), событийный \`fs.watch\`, оконная виртуализация (> 2000 строк), сохранение исходной кодировки и переводов строк, атомарная запись и защита от конфликтов, экспорт в HTML/PDF, печать (\`Ctrl+P\`), Copy as HTML.
+          - **Виртуальная библиотека:** папки, избранное, \`#теги\`, динамические **смарт-папки**, 7 тем, 16 шрифтов, интерфейс RU / EN.
+
+          ### Контрольные суммы SHA-256
+          Проверьте перед запуском командой \`sha256sum <файл>\`:
+          \`\`\`text
+          ${APPIMAGE_SHA}  Grizzly-1.0.0-x86_64.AppImage
+          ${DEB_SHA}  Grizzly-1.0.0-amd64.deb
+          \`\`\`
+          EOF
+
+          if gh release view linux-v1.0.0 >/dev/null 2>&1; then
+            gh release upload linux-v1.0.0 \
+              release-assets/Grizzly-1.0.0-x86_64.AppImage \
+              release-assets/Grizzly-1.0.0-amd64.deb \
+              --clobber
+            gh release edit linux-v1.0.0 --title "Grizzly Linux 1.0.0" --notes-file /tmp/linux-notes.md --latest=false
+          else
+            gh release create linux-v1.0.0 \
+              release-assets/Grizzly-1.0.0-x86_64.AppImage \
+              release-assets/Grizzly-1.0.0-amd64.deb \
+              --title "Grizzly Linux 1.0.0" --notes-file /tmp/linux-notes.md --latest=false
+          fi
+
+      - name: Upload and publish macOS & Windows 4.0.0 release
+        if: ${{ inputs.publish_v4 }}
+        run: |
+          VER=$(tr -d '[:space:]' < VERSION)
+          TAG="v${VER}"
+          ARM_FILE="release-assets/Grizzly-${VER}-arm64.dmg"
+          X64_FILE="release-assets/Grizzly-${VER}-x64.dmg"
+          WIN_FILE="release-assets/Grizzly-${VER}-portable.exe"
+          ARM_SHA=$(sha256sum "$ARM_FILE" | awk '{print $1}')
+          X64_SHA=$(sha256sum "$X64_FILE" | awk '{print $1}')
+          WIN_SHA=$(sha256sum "$WIN_FILE" | awk '{print $1}')
+
+          sed 's/^          //' > /tmp/v4-notes.md <<EOF
+          Крупный релиз **Grizzly ${VER} Forest** для **macOS** (Apple Silicon и Intel) и **Windows** (сопровождается дебютным релизом [Grizzly Linux 1.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v1.0.0)).
+
+          ### Новое в ${VER} Forest
+          - **Полнотекстовый поиск по библиотеке** (\`⌘⇧F\` / \`Ctrl+Shift+F\`) со сниппетами и переходом к строке.
+          - **Markdown-расширения:** выноски (\`> [!NOTE/TIP/WARNING/IMPORTANT/CAUTION]\`), YAML frontmatter с индексацией \`tags:\`, \`[[вики-ссылки]]\` с автодополнением и **Backlinks**, кликабельные сноски (\`[^1]\`), кнопка копирования у блоков кода.
+          - **Продуктивность:** Go to Line (\`⌘L\` / \`Ctrl+L\`), Focus Mode, Typewriter scrolling, Sync Scroll в сплит-режиме, закрепление вкладок (\`Pin\`), шаблоны и Daily Note, печать (\`⌘P\` / \`Ctrl+P\`), Copy as HTML / Rich Text.
+          - **Сравнение и таблицы:** сравнение двух открытых файлов (Myers diff \`O((N+M)D)\`), сортировка и живой фильтр строк в CSV/TSV (без изменения файла), режим **Хвост лога (\`Tail\`)** для \`.log\`.
+          - **Паритет Windows/Linux (Electron):** панель форматирования Markdown и динамические **смарт-папки**.
+
+          ### Оптимизации и исправления
+          - Выравнивание Markdown-таблиц в режиме «Пользователь» на macOS (\`LiveStyler.swift\`, \`MarkdownParser.swift\`, \`RichFormat.swift\`) и в Electron.
+          - Событийный мониторинг диска (\`DispatchSource\` / \`fs.watch\`), асинхронный I/O (\`fs.promises\`) и оконная виртуализация (> 2000 строк) в Electron, кэширование \`wordCount\` на macOS.
+          - Исправлены CSS-переменные, навигация клавиатурой и ARIA-атрибуты в модалках, расширен статус-бар (\`LF\`/\`CRLF\`, время чтения, позиция курсора).
+
+          ### Контрольные суммы SHA-256
+          \`\`\`text
+          ${ARM_SHA}  Grizzly-${VER}-arm64.dmg
+          ${X64_SHA}  Grizzly-${VER}-x64.dmg
+          ${WIN_SHA}  Grizzly-${VER}-portable.exe
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARM_FILE" "$X64_FILE" "$WIN_FILE" --clobber
+            gh release edit "$TAG" --title "Grizzly ${VER} Forest" --notes-file /tmp/v4-notes.md --draft=false --latest
+          else
+            gh release create "$TAG" "$ARM_FILE" "$X64_FILE" "$WIN_FILE" \
+              --title "Grizzly ${VER} Forest" --notes-file /tmp/v4-notes.md --latest
+          fi
