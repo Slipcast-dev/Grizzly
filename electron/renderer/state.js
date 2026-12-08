@@ -31,7 +31,15 @@ const Library = {
             tags: Array.isArray(f.tags) ? f.tags.filter((x) => typeof x === 'string') : [],
             inlineTags: Array.isArray(f.inlineTags) ? f.inlineTags.filter((x) => typeof x === 'string') : [],
           })),
-          folders: (parsed.folders || []).map((f) => ({ id: f.id, name: f.name, isExpanded: f.isExpanded !== false, sourcePath: f.sourcePath || null })),
+          folders: (parsed.folders || []).map((f) => ({
+            id: f.id, name: f.name, isExpanded: f.isExpanded !== false,
+            sourcePath: f.sourcePath || null,
+            smart: f.smart && typeof f.smart === 'object' ? {
+              tags: Array.isArray(f.smart.tags) ? f.smart.tags.filter((x) => typeof x === 'string') : [],
+              matchAll: f.smart.matchAll !== false,
+              types: Array.isArray(f.smart.types) ? f.smart.types.filter((x) => typeof x === 'string') : [],
+            } : null,
+          })),
           // The history lives apart from the files, so removing a file from the sidebar keeps its record.
           history: (parsed.history || []).filter((h) => h && h.path && h.date).map((h) => ({ path: h.path, name: h.name || baseName(h.path), date: h.date })),
           tags: Array.isArray(parsed.tags) ? parsed.tags.filter((x) => typeof x === 'string') : [],
@@ -60,7 +68,29 @@ const Library = {
 
   get folders() { return [...this.data.folders].sort(byName); },
   file(id) { return this.data.files.find((f) => f.id === id) || null; },
-  filesIn(folderID) { return this.data.files.filter((f) => (f.folderID || null) === (folderID || null)).sort(byName); },
+  folder(id) { return this.data.folders.find((f) => f.id === id) || null; },
+  matchesSmart(file, smart) {
+    if (!smart) return false;
+    const hasTags = Array.isArray(smart.tags) && smart.tags.length > 0;
+    const hasTypes = Array.isArray(smart.types) && smart.types.length > 0;
+    if (!hasTags && !hasTypes) return false;
+    if (hasTypes && !smart.types.includes(fileTypeOf(file.path))) return false;
+    if (hasTags) {
+      const ftags = [...file.tags, ...file.inlineTags];
+      const check = (tag) => ftags.some((x) => this.sameTag(x, tag));
+      return smart.matchAll !== false ? smart.tags.every(check) : smart.tags.some(check);
+    }
+    return true;
+  },
+  filesIn(folderID) {
+    if (folderID) {
+      const folder = this.folder(folderID);
+      if (folder && folder.smart) {
+        return this.data.files.filter((f) => this.matchesSmart(f, folder.smart)).sort(byName);
+      }
+    }
+    return this.data.files.filter((f) => (f.folderID || null) === (folderID || null)).sort(byName);
+  },
   /** Opened files, newest first, whether or not they are still in the library. */
   get recents() {
     return [...this.data.history].sort((a, b) => b.date.localeCompare(a.date)).slice(0, this.RECENT_LIMIT);
@@ -73,6 +103,30 @@ const Library = {
   folderExists(name) { return this.data.folders.some((f) => f.name.toLowerCase() === name.toLowerCase()); },
   isMissing(id) { return this.missing.has(id); },
   bookmarks(id) { const f = id && this.file(id); return f ? f.bookmarks : []; },
+  wikilinks: new Map(), // file.id -> Set of lowercase targets
+  setWikilinks(id, text) {
+    const links = typeof MarkdownParser !== 'undefined' && MarkdownParser.wikilinks ? MarkdownParser.wikilinks(text) : [];
+    const set = new Set(links.map((l) => l.target.toLowerCase()));
+    if (set.size) this.wikilinks.set(id, set); else this.wikilinks.delete(id);
+  },
+  stemOf(name) { return String(name || '').replace(/\.[^.]+$/, '').toLowerCase(); },
+  resolveWikilink(target) {
+    const t = String(target || '').trim().toLowerCase();
+    if (!t) return null;
+    return this.data.files.find((f) => f.name.toLowerCase() === t || this.stemOf(f.name) === t) || null;
+  },
+  backlinksFor(doc) {
+    if (!doc) return [];
+    const name = doc.name.toLowerCase();
+    const stem = this.stemOf(doc.name);
+    const out = [];
+    for (const f of this.data.files) {
+      if (f.id === doc.libraryID) continue;
+      const targets = this.wikilinks.get(f.id);
+      if (targets && (targets.has(stem) || targets.has(name))) out.push(f);
+    }
+    return out.sort(byName);
+  },
 
   // Files
 
@@ -200,10 +254,15 @@ const Library = {
   extractTags(text) {
     const seen = new Set();
     const out = [];
-    for (const m of String(text).matchAll(new RegExp('(?<![\\p{L}\\p{N}_#&/=:])#([' + TAG_BODY + ']+)', 'gu'))) {
-      const tag = m[1].replace(/^[-_]+|[-_]+$/g, '');
+    const add = (raw) => {
+      const tag = String(raw).replace(/^[-_]+|[-_]+$/g, '');
       if (tag && !seen.has(tag.toLowerCase())) { seen.add(tag.toLowerCase()); out.push(tag); }
+    };
+    const str = String(text);
+    if (typeof MarkdownParser !== 'undefined' && MarkdownParser.frontmatterTags) {
+      for (const ft of MarkdownParser.frontmatterTags(str.replace(/\r\n?/g, '\n').split('\n'))) add(ft);
     }
+    for (const m of str.matchAll(new RegExp('(?<![\\p{L}\\p{N}_#&/=:])#([' + TAG_BODY + ']+)', 'gu'))) add(m[1]);
     return out;
   },
   setInlineTags(id, tags) {
@@ -211,12 +270,16 @@ const Library = {
     if (!f || JSON.stringify(f.inlineTags) === JSON.stringify(tags)) return;
     this.mutate((d) => { d.files.find((x) => x.id === id).inlineTags = tags; });
   },
-  /** Reads every prose file of the library once at launch, so tags written in the texts show up in the sidebar. */
+  /** Reads every prose file of the library once at launch, so tags and wikilinks show up in the sidebar and backlinks. */
   async scanInlineTags() {
     for (const f of [...this.data.files]) {
-      if (!['markdown', 'text', 'rtf', 'tex'].includes(fileTypeOf(f.path))) continue;
+      const type = fileTypeOf(f.path);
+      if (!['markdown', 'text', 'rtf', 'tex'].includes(type)) continue;
       const res = await window.api.readFile(f.path);
-      if (res.ok && res.text.length < 2000000) this.setInlineTags(f.id, this.extractTags(res.text));
+      if (res.ok && res.text.length < 2000000) {
+        this.setInlineTags(f.id, this.extractTags(res.text));
+        if (type === 'markdown') this.setWikilinks(f.id, res.text);
+      }
     }
   },
   /** Creates a tag and returns its stored spelling; an existing tag is returned as it is. Null for an empty name. */
@@ -259,9 +322,22 @@ const Library = {
   // Folders
 
   createFolder(name) {
-    const folder = { id: crypto.randomUUID(), name, isExpanded: true };
+    const folder = { id: crypto.randomUUID(), name, isExpanded: true, smart: null };
     this.mutate((d) => d.folders.push(folder));
     return folder;
+  },
+  createSmartFolder(name, smart) {
+    const folder = { id: crypto.randomUUID(), name, isExpanded: true, smart };
+    this.mutate((d) => d.folders.push(folder));
+    return folder;
+  },
+  updateSmartFolder(id, name, smart) {
+    this.mutate((d) => {
+      const f = d.folders.find((x) => x.id === id);
+      if (!f) return;
+      f.name = name;
+      f.smart = smart;
+    });
   },
   /** Finds or creates the library folder that mirrors a directory on disk. */
   folderForDirectory(dir) {
@@ -403,19 +479,33 @@ const App = {
     Library.recordOpened(path);
   },
 
-/** Hashtags written in a document become tags of its library file. */
+/** Hashtags, frontmatter tags, and wikilinks written in a document update its library metadata. */
   noteTags(doc) {
     clearTimeout(this.tagTimers.get(doc.id));
-    if (doc.libraryID && PROSE_TYPES.includes(doc.type)) Library.setInlineTags(doc.libraryID, Library.extractTags(doc.lines.join('\n')));
+    if (doc.libraryID && PROSE_TYPES.includes(doc.type)) {
+      const text = doc.lines.join('\n');
+      Library.setInlineTags(doc.libraryID, Library.extractTags(text));
+      if (doc.type === 'markdown') Library.setWikilinks(doc.libraryID, text);
+    }
   },
 
   fail(message) { this.errorMessage = message; this.render(['dialogs']); },
 
   // File watching
 
-  /** Polls open files once a second; a changed file shows a banner or reloads itself. */
+  /** Watches open files via OS file-system events, with a low-frequency fallback poll for network shares. */
   startWatching() {
-    setInterval(() => this.checkFiles(), 1000);
+    if (window.api.onFileChanged) {
+      window.api.onFileChanged(() => this.checkFiles());
+    }
+    this.syncWatchers();
+    setInterval(() => { this.syncWatchers(); this.checkFiles(); }, 5000);
+  },
+
+  syncWatchers() {
+    if (window.api.watchFiles) {
+      window.api.watchFiles(this.documents.map((d) => d.path));
+    }
   },
 
   async checkFiles() {

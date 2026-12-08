@@ -277,3 +277,40 @@ test('triageRecovery keeps drafts whose source file is unavailable', () => {
   assert.deepStrictEqual(Array.from(tr.recoverable, (e) => e.path), ['/a/edited.md']);
   assert.deepStrictEqual(Array.from(tr.unavailable, (e) => e.path), ['/Volumes/USB/gone.md']);
 });
+
+test('shared golden fixtures: frontmatter, wikilinks, and 3-way merge', () => {
+  const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'core-vectors.json'), 'utf8'));
+  for (const v of vectors.frontmatter) {
+    const blocks = api.MarkdownParser.parse(v.lines);
+    assert.strictEqual(blocks[0].type, v.expectedFirstBlock, v.name);
+    assert.deepStrictEqual(Array.from(api.MarkdownParser.frontmatterTags(v.lines)), v.expectedTags, v.name);
+  }
+  for (const v of vectors.wikilinks) {
+    const got = Array.from(api.MarkdownParser.wikilinks(v.text)).map((x) => ({ target: x.target, label: x.label }));
+    assert.deepStrictEqual(got, v.expected, v.name);
+  }
+  for (const v of vectors.merge) {
+    const merged = api.LineDiff.merge(v.base, v.mine, v.theirs);
+    assert.strictEqual(merged.conflicts, v.expectedConflicts, v.name);
+    assert.deepStrictEqual(Array.from(merged.lines), v.expectedLines, v.name);
+  }
+  for (const v of vectors.tables) {
+    const blocks = api.MarkdownParser.parse(v.lines);
+    assert.strictEqual(blocks[0].type, 'table', v.name);
+    assert.deepStrictEqual(Array.from(blocks[0].header), v.expectedHeader, v.name);
+    assert.deepStrictEqual(Array.from(blocks[0].rows).map((r) => Array.from(r)), v.expectedRows, v.name);
+  }
+});
+
+test('Myers diff handles large 5000-line files with small edits accurately', () => {
+  const base = Array.from({ length: 5000 }, (_, i) => `line-${i}`);
+  const mine = [...base];
+  mine[10] = 'line-10-mine';
+  const theirs = [...base];
+  theirs[4990] = 'line-4990-theirs';
+  const merged = api.LineDiff.merge(base, mine, theirs);
+  assert.strictEqual(merged.conflicts, 0);
+  assert.strictEqual(merged.lines.length, 5000);
+  assert.strictEqual(merged.lines[10], 'line-10-mine');
+  assert.strictEqual(merged.lines[4990], 'line-4990-theirs');
+});

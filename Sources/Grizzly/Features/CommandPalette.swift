@@ -23,6 +23,7 @@ struct CommandPalette: View {
         func cmd(_ title: String, _ symbol: String, _ run: @escaping () -> Void) { all.append(Item(title: title, detail: L("Команда"), symbol: symbol, run: run)) }
         cmd(L("Новый файл…"), "doc.badge.plus") { state.presentNewFilePanel() }
         cmd(L("Открыть…"), "folder") { state.presentOpenPanel() }
+        cmd(L("Найти во всех файлах…"), "doc.text.magnifyingglass") { state.librarySearchVisible = true }
         if let doc = state.current {
             cmd(L("Сохранить"), "square.and.arrow.down") { state.save(doc.id) }
             cmd(L("Сохранить как…"), "square.and.arrow.down.on.square") { state.presentSaveAsPanel() }

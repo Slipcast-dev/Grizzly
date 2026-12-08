@@ -137,6 +137,24 @@ function parseInline(s) {
       }
     }
 
+    if (c === '[' && s[i + 1] === '[') {
+      const close = s.indexOf(']]', i + 2);
+      if (close > i + 2) {
+        const body = s.slice(i + 2, close).trim();
+        if (body && !body.includes('[') && !body.includes(']')) {
+          const pipe = body.indexOf('|');
+          const target = (pipe >= 0 ? body.slice(0, pipe) : body).trim();
+          const label = (pipe >= 0 ? body.slice(pipe + 1) : body).trim() || target;
+          if (target) {
+            flush();
+            out.push({ t: 'wikilink', target, c: [{ t: 'text', v: label }] });
+            i = close + 2;
+            continue;
+          }
+        }
+      }
+    }
+
     if (c === '[' || (c === '!' && s[i + 1] === '[')) {
       const image = c === '!';
       const open = image ? i + 1 : i;
@@ -193,6 +211,13 @@ function inlineToDom(nodes, parent) {
       case 'strong': el = document.createElement('strong'); inlineToDom(n.c, el); break;
       case 'em': el = document.createElement('em'); inlineToDom(n.c, el); break;
       case 'del': el = document.createElement('del'); inlineToDom(n.c, el); break;
+      case 'wikilink':
+        el = document.createElement('a');
+        el.className = 'wikilink';
+        el.dataset.wikilink = n.target;
+        el.title = n.target;
+        inlineToDom(n.c, el);
+        break;
       case 'link':
         el = document.createElement('a');
         el.dataset.url = n.url;
@@ -243,13 +268,123 @@ const MarkdownParser = (() => {
   const cells = (s) => {
     let t = s.trim();
     if (t.startsWith('|')) t = t.slice(1);
-    if (t.endsWith('|')) t = t.slice(0, -1);
-    return t.split('|').map((c) => c.trim());
+    if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+    const out = [];
+    let cur = '';
+    let inCode = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (c === '\\' && !inCode && t[i + 1] === '|') { cur += '|'; i++; continue; }
+      if (c === '`') { inCode = !inCode; cur += c; continue; }
+      if (c === '|' && !inCode) { out.push(cur.trim()); cur = ''; continue; }
+      cur += c;
+    }
+    out.push(cur.trim());
+    return out;
   };
+
+  const unquoteYAML = (s) => (
+    s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+      ? s.slice(1, -1) : s
+  );
+
+  function parseFrontmatter(lines) {
+    if (!lines || lines.length < 3 || lines[0].trim() !== '---') return null;
+    let end = -1;
+    for (let idx = 1; idx < lines.length; idx++) {
+      const t = lines[idx].trim();
+      if (t === '---' || t === '...') { end = idx; break; }
+    }
+    if (end <= 1) return null;
+    const fields = [];
+    let listKey = null;
+    let listItems = [];
+    const flushList = () => {
+      if (listKey !== null) {
+        fields.push({ key: listKey, value: listItems.join(', ') });
+        listKey = null;
+        listItems = [];
+      }
+    };
+    for (let idx = 1; idx < end; idx++) {
+      const trimmed = lines[idx].trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      if (listKey !== null && trimmed.startsWith('- ')) {
+        listItems.push(unquoteYAML(trimmed.slice(2).trim()));
+        continue;
+      }
+      flushList();
+      const colon = trimmed.indexOf(':');
+      if (colon <= 0) return null;
+      const key = trimmed.slice(0, colon).trim();
+      const val = trimmed.slice(colon + 1).trim();
+      if (!val) {
+        listKey = key;
+        listItems = [];
+      } else if (val.startsWith('[') && val.endsWith(']')) {
+        const items = val.slice(1, -1).split(',').map((x) => unquoteYAML(x.trim())).filter(Boolean);
+        fields.push({ key, value: items.join(', ') });
+      } else {
+        fields.push({ key, value: unquoteYAML(val) });
+      }
+    }
+    flushList();
+    return fields.length ? { fields, nextIndex: end + 1 } : null;
+  }
+
+  function frontmatterTags(lines) {
+    const fm = parseFrontmatter(lines);
+    if (!fm) return [];
+    const out = [];
+    for (const { key, value } of fm.fields) {
+      const k = key.toLowerCase();
+      if (k !== 'tags' && k !== 'tag') continue;
+      for (const part of value.split(',')) {
+        const t = part.trim().replace(/^#+/, '');
+        if (t) out.push(t);
+      }
+    }
+    return out;
+  }
+
+  function wikilinks(text) {
+    if (!text || !text.includes('[[')) return [];
+    const out = [];
+    let inFence = false;
+    for (const line of String(text).split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      const parts = line.split('`');
+      for (let idx = 0; idx < parts.length; idx++) {
+        if (idx % 2 === 1 && idx < parts.length - 1) continue;
+        const part = parts[idx];
+        let pos = 0;
+        while ((pos = part.indexOf('[[', pos)) >= 0) {
+          const close = part.indexOf(']]', pos + 2);
+          if (close < 0) break;
+          const body = part.slice(pos + 2, close).trim();
+          if (body && !body.includes('[') && !body.includes(']')) {
+            const pipe = body.indexOf('|');
+            const target = (pipe >= 0 ? body.slice(0, pipe) : body).trim();
+            const label = (pipe >= 0 ? body.slice(pipe + 1) : body).trim() || target;
+            if (target) out.push({ target, label });
+          }
+          pos = close + 2;
+        }
+      }
+    }
+    return out;
+  }
 
   function parse(lines) {
     const blocks = [];
     let i = 0;
+    const fm = parseFrontmatter(lines);
+    if (fm) {
+      blocks.push({ type: 'frontmatter', fields: fm.fields });
+      i = fm.nextIndex;
+    }
     while (i < lines.length) {
       const trimmed = lines[i].trim();
       if (!trimmed) { i++; continue; }
@@ -300,6 +435,9 @@ const MarkdownParser = (() => {
         const rows = [];
         i += 2;
         while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(cells(lines[i])); i++; }
+        const cols = Math.max(header.length, ...rows.map((r) => r.length));
+        while (header.length < cols) header.push('');
+        for (const r of rows) while (r.length < cols) r.push('');
         blocks.push({ type: 'table', header, rows });
         continue;
       }
@@ -317,7 +455,7 @@ const MarkdownParser = (() => {
     return blocks;
   }
 
-  return { parse };
+  return { parse, parseFrontmatter, frontmatterTags, wikilinks };
 })();
 
 // ---- CSV -------------------------------------------------------------------
@@ -1064,8 +1202,58 @@ const Outline = (() => {
 
 /** Line diff and three-way merge, used when a file changes on disk while it has unsaved edits. */
 const LineDiff = (() => {
-  /** Rows {op: 'equal' | 'insert' | 'delete', text}. The common beginning and end are cut off first; a changed middle
-   *  too large for the table is reported as one block of deletions followed by one of insertions. */
+  function myers(x, y, maxD = 4096) {
+    const n = x.length;
+    const m = y.length;
+    const limit = Math.min(n + m, maxD);
+    const offset = limit;
+    const v = new Int32Array(2 * limit + 1);
+    const trace = [];
+    for (let d = 0; d <= limit; d++) {
+      for (let k = -d; k <= d; k += 2) {
+        let cx = (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]))
+          ? v[offset + k + 1]
+          : v[offset + k - 1] + 1;
+        let cy = cx - k;
+        while (cx < n && cy < m && x[cx] === y[cy]) { cx++; cy++; }
+        v[offset + k] = cx;
+        if (cx >= n && cy >= m) {
+          const rev = [];
+          let bx = n;
+          let by = m;
+          for (let step = d; step >= 1; step--) {
+            const prev = trace[step - 1];
+            const shift = step - 1;
+            const bk = bx - by;
+            const prevK = (bk === -step || (bk !== step && prev[bk - 1 + shift] < prev[bk + 1 + shift])) ? bk + 1 : bk - 1;
+            const prevX = prev[prevK + shift];
+            const prevY = prevX - prevK;
+            while (bx > prevX && by > prevY) {
+              bx--; by--;
+              rev.push({ op: 'equal', text: x[bx] });
+            }
+            if (bx === prevX) {
+              by--;
+              rev.push({ op: 'insert', text: y[by] });
+            } else {
+              bx--;
+              rev.push({ op: 'delete', text: x[bx] });
+            }
+          }
+          while (bx > 0 && by > 0) {
+            bx--; by--;
+            rev.push({ op: 'equal', text: x[bx] });
+          }
+          rev.reverse();
+          return rev;
+        }
+      }
+      trace.push(v.slice(offset - d, offset + d + 1));
+    }
+    return null;
+  }
+
+  /** Rows {op: 'equal' | 'insert' | 'delete', text}. Uses Myers O((N+M)D) diff after trimming common ends. */
   function diff(a, b) {
     let lo = 0;
     while (lo < a.length && lo < b.length && a[lo] === b[lo]) lo++;
@@ -1075,24 +1263,12 @@ const LineDiff = (() => {
     const rows = a.slice(0, lo).map((text) => ({ op: 'equal', text }));
     const x = a.slice(lo, ea);
     const y = b.slice(lo, eb);
-    if (!x.length || !y.length || x.length * y.length > 4_000_000) {
+    const mid = (!x.length || !y.length) ? null : myers(x, y);
+    if (mid) {
+      for (const row of mid) rows.push(row);
+    } else {
       for (const text of x) rows.push({ op: 'delete', text });
       for (const text of y) rows.push({ op: 'insert', text });
-    } else {
-      const w = y.length + 1;
-      const lcs = new Int32Array((x.length + 1) * w);
-      for (let i = x.length - 1; i >= 0; i--) {
-        for (let j = y.length - 1; j >= 0; j--) {
-          lcs[i * w + j] = x[i] === y[j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
-        }
-      }
-      let i = 0;
-      let j = 0;
-      while (i < x.length || j < y.length) {
-        if (i < x.length && j < y.length && x[i] === y[j]) { rows.push({ op: 'equal', text: x[i] }); i++; j++; }
-        else if (j < y.length && (i === x.length || lcs[i * w + j + 1] >= lcs[(i + 1) * w + j])) { rows.push({ op: 'insert', text: y[j] }); j++; }
-        else { rows.push({ op: 'delete', text: x[i] }); i++; }
-      }
     }
     for (let k = ea; k < a.length; k++) rows.push({ op: 'equal', text: a[k] });
     return rows;

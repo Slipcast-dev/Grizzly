@@ -172,12 +172,15 @@ enum LiveStyler {
                     storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: 2, weight: .regular), .foregroundColor: NSColor.clear,
                                            .grizzlyHidden: true, .paragraphStyle: paragraph(minHeight: 1, maxHeight: 1)], range: l.full)
                 } else {
-                    var k = c.location
-                    while k < NSMaxRange(c) {
-                        if ns.character(at: k) == 124 {
-                            storage.addAttributes([.foregroundColor: NSColor.clear, .grizzlyPipe: true], range: NSRange(location: k, length: 1))
-                        }
-                        k += 1
+                    // Hide leading whitespace before the first pipe so every row starts at the exact same X.
+                    var lead = c.location
+                    while lead < NSMaxRange(c) && (ns.character(at: lead) == 32 || ns.character(at: lead) == 9) { lead += 1 }
+                    if lead > c.location { hide(NSRange(location: c.location, length: lead - c.location)) }
+                    // Style every real column separator `|` with the SAME regular font across header and body rows
+                    // so bold header pipes never drift wider than regular body pipes.
+                    for p in tablePipes(in: ns, range: c) {
+                        storage.addAttributes([.font: cellFont, .foregroundColor: NSColor.clear, .grizzlyPipe: true],
+                                              range: NSRange(location: p, length: 1))
                     }
                 }
                 continue
@@ -324,27 +327,54 @@ enum LiveStyler {
         }
 
         // Table columns: the hidden marks have no width, so the padding of the source no longer lines the columns up.
-        // Every cell is stretched to the widest cell of its column.
+        // Every cell is stretched to the widest cell of its column, including empty cells (`||`) and cells ending
+        // with hidden formatting marks (e.g. `**bold**|`).
         var n = 0
         while n < lines.count {
             guard tableKind[n] == 0 else { n += 1; continue }
             var rows = [n]
             var k = n + 2
             while k < lines.count, tableKind[k] == 2 { rows.append(k); k += 1 }
-            let grid: [[NSRange]] = rows.map { r in
+            let grid: [[(openPipe: Int?, cell: NSRange)]] = rows.map { r in
                 let c = lines[r].content
-                let pipes = (c.location..<NSMaxRange(c)).filter { ns.character(at: $0) == 124 }
-                return zip(pipes, pipes.dropFirst()).map { NSRange(location: $0 + 1, length: $1 - $0 - 1) }
+                let pipes = tablePipes(in: ns, range: c)
+                guard pipes.count >= 2 else {
+                    if let p = pipes.first {
+                        return [
+                            (nil, NSRange(location: c.location, length: p - c.location)),
+                            (p, NSRange(location: p + 1, length: NSMaxRange(c) - p - 1)),
+                        ]
+                    }
+                    return []
+                }
+                return zip(pipes, pipes.dropFirst()).map { ($0, NSRange(location: $0 + 1, length: $1 - $0 - 1)) }
+            }
+            func kernAnchor(openPipe: Int?, cell: NSRange) -> Int? {
+                if cell.length > 0 {
+                    var pos = NSMaxRange(cell) - 1
+                    while pos >= cell.location {
+                        if storage.attribute(.grizzlyHidden, at: pos, effectiveRange: nil) == nil { return pos }
+                        pos -= 1
+                    }
+                }
+                return openPipe
             }
             func align() {
-                var widths = [CGFloat](repeating: 0, count: grid.map(\.count).max() ?? 0)
+                let colCount = grid.map(\.count).max() ?? 0
+                var widths = [CGFloat](repeating: 0, count: colCount)
                 for row in grid {
-                    for (c, r) in row.enumerated() where r.length > 0 { widths[c] = max(widths[c], storage.attributedSubstring(from: r).size().width) }
+                    for (c, item) in row.enumerated() where item.cell.length > 0 {
+                        widths[c] = max(widths[c], storage.attributedSubstring(from: item.cell).size().width)
+                    }
                 }
                 for row in grid {
-                    for (c, r) in row.enumerated() where r.length > 0 {
-                        let extra = widths[c] - storage.attributedSubstring(from: r).size().width
-                        if extra > 0.5 { storage.addAttribute(.kern, value: extra, range: NSRange(location: NSMaxRange(r) - 1, length: 1)) }
+                    for (c, item) in row.enumerated() {
+                        let curWidth = item.cell.length > 0 ? storage.attributedSubstring(from: item.cell).size().width : 0
+                        let extra = widths[c] - curWidth
+                        if extra > 0.01, let anchor = kernAnchor(openPipe: item.openPipe, cell: item.cell) {
+                            let existing = (storage.attribute(.kern, at: anchor, effectiveRange: nil) as? CGFloat) ?? 0
+                            storage.addAttribute(.kern, value: existing + extra, range: NSRange(location: anchor, length: 1))
+                        }
                     }
                 }
             }
@@ -381,6 +411,28 @@ enum LiveStyler {
             }
             n = k
         }
+    }
+
+    /// Column-separator `|` offsets in a table line, skipping escaped `\|` and pipes inside inline code spans `` `...` ``.
+    private static func tablePipes(in ns: NSString, range: NSRange) -> [Int] {
+        var pipes: [Int] = []
+        var inCode = false
+        var pos = range.location
+        let end = NSMaxRange(range)
+        while pos < end {
+            let ch = ns.character(at: pos)
+            if ch == 92 && !inCode && pos + 1 < end { // backslash escape outside code
+                pos += 2
+                continue
+            }
+            if ch == 96 { // backtick
+                inCode.toggle()
+            } else if ch == 124 && !inCode { // '|'
+                pipes.append(pos)
+            }
+            pos += 1
+        }
+        return pipes
     }
 }
 

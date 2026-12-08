@@ -92,6 +92,9 @@ struct GrizzlyApp: App {
             CommandMenu("Поиск") {
                 Button("Найти…") { state.showFind() }
                     .keyboardShortcut("f")
+                Button("Найти во всех файлах…") { state.librarySearchVisible.toggle() }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                Divider()
                 Button("Найти далее") { state.stepMatch(1) }
                     .keyboardShortcut("g")
                 Button("Найти ранее") { state.stepMatch(-1) }

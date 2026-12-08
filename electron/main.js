@@ -138,7 +138,7 @@ function createWindow() {
     }
     saveBounds();
   });
-  win.on('closed', () => { win = null; rendererReady = false; });
+  win.on('closed', () => { stopAllWatchers(); win = null; rendererReady = false; });
 }
 
 /** Russian and English spelling check in text fields, with suggestions in the context menu. */
@@ -214,6 +214,8 @@ function buildMenu() {
       submenu: [
         item('Найти…', 'find', 'CmdOrCtrl+F'),
         item('Найти и заменить…', 'replace', 'CmdOrCtrl+H'),
+        item('Найти во всех файлах…', 'searchLibrary', 'CmdOrCtrl+Shift+F'),
+        { type: 'separator' },
         item('Найти далее', 'findNext', 'CmdOrCtrl+G'),
         item('Найти ранее', 'findPrev', 'CmdOrCtrl+Shift+G'),
         alias('findNext', 'F3'),
@@ -329,11 +331,7 @@ function rtfToText(src) {
   return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
-/** Reads a file and decodes it: UTF-8 (BOM), UTF-16 (BOM), UTF-8, then the 8-bit reading that looks most like Russian
- *  (Windows-1251, KOI8-R, CP866), then ISO-8859-1. */
-function readText(file) {
-  if (fs.statSync(file).size > MAX_READ) throw Object.assign(new Error('file too large'), { code: 'EFBIG' });
-  const buf = fs.readFileSync(file);
+function decodeBuffer(file, buf) {
   if (path.extname(file).toLowerCase() === '.rtf') {
     return { text: rtfToText(buf.toString('latin1')), encoding: 'RTF' };
   }
@@ -346,6 +344,20 @@ function readText(file) {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), encoding: 'UTF-8' };
   } catch { /* not UTF-8 */ }
   return fileio.detectCyrillic(buf) || { text: buf.toString('latin1'), encoding: 'ISO-8859-1' };
+}
+
+/** Reads a file and decodes it: UTF-8 (BOM), UTF-16 (BOM), UTF-8, then the 8-bit reading that looks most like Russian
+ *  (Windows-1251, KOI8-R, CP866), then ISO-8859-1. */
+function readText(file) {
+  if (fs.statSync(file).size > MAX_READ) throw Object.assign(new Error('file too large'), { code: 'EFBIG' });
+  return decodeBuffer(file, fs.readFileSync(file));
+}
+
+async function readTextAsync(file, limit = MAX_READ) {
+  const st = await fs.promises.stat(file);
+  if (st.size > limit) throw Object.assign(new Error('file too large'), { code: 'EFBIG' });
+  const buf = await fs.promises.readFile(file);
+  return { ...decodeBuffer(file, buf), mtimeMs: st.mtimeMs };
 }
 
 /** IPC hardening: only the app's own main window frame may call, and only with absolute paths to supported file types. */
@@ -449,30 +461,30 @@ ipcMain.on('file:approveDrop', (e, target) => {
 });
 
 /** Supported files under an approved directory (subfolders included), grouped by their directory. Null if not allowed or not a directory. */
-ipcMain.handle('fs:scanDir', (e, root) => {
+ipcMain.handle('fs:scanDir', async (e, root) => {
   if (!trusted(e) || typeof root !== 'string' || !path.isAbsolute(root) || !isUnderApprovedDir(root)) return null;
-  try { if (!fs.statSync(root).isDirectory()) return null; } catch { return null; }
+  try { if (!(await fs.promises.stat(root)).isDirectory()) return null; } catch { return null; }
   const out = [];
-  const walk = (dir, depth) => {
+  const walk = async (dir, depth) => {
     let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
     for (const ent of entries) {
       if (ent.name.startsWith('.')) continue;
       const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) { if (depth < 8) walk(full, depth + 1); }
+      if (ent.isDirectory()) { if (depth < 8) await walk(full, depth + 1); }
       else if (ent.isFile() && EXTENSIONS.includes(path.extname(ent.name).slice(1).toLowerCase())) out.push({ path: full, dir });
     }
   };
-  walk(root, 0);
+  await walk(root, 0);
   approve(out.map((f) => f.path));
   return out;
 });
 
-ipcMain.handle('file:read', (e, file) => {
+ipcMain.handle('file:read', async (e, file) => {
   if (!trusted(e) || !validPath(file) || !canRead(file)) return refuse;
   try {
-    const { text, encoding } = readText(file);
-    return { ok: true, text, encoding, mtimeMs: fs.statSync(file).mtimeMs };
+    const { text, encoding, mtimeMs } = await readTextAsync(file);
+    return { ok: true, text, encoding, mtimeMs };
   } catch (err) {
     return { ok: false, code: err.code || 'EREAD' };
   }
@@ -512,12 +524,13 @@ function encodeText(text, encoding, file) {
   throw Object.assign(new Error('unsupported encoding'), { code: 'EENCODE' });
 }
 
-ipcMain.handle('file:write', (e, file, text, encoding, expectedMtimeMs) => {
+ipcMain.handle('file:write', async (e, file, text, encoding, expectedMtimeMs) => {
   if (!trusted(e) || !validPath(file) || !canWrite(file)) return refuse;
   try {
     const encoded = encodeText(String(text), encoding, file);
-    fileio.replaceFileIfUnchanged(file, encoded, expectedMtimeMs);
-    return { ok: true, mtimeMs: fs.statSync(file).mtimeMs };
+    await fileio.replaceFileIfUnchangedAsync(file, encoded, expectedMtimeMs);
+    const st = await fs.promises.stat(file);
+    return { ok: true, mtimeMs: st.mtimeMs };
   } catch (err) {
     return { ok: false, code: err.code || 'EWRITE', message: err.message };
   }
@@ -637,14 +650,92 @@ ipcMain.handle('dialog:confirmSave', async (e, name) => {
 let hasUnsaved = false;
 ipcMain.on('app:dirty', (e, dirty) => { if (trusted(e)) hasUnsaved = !!dirty; });
 
-ipcMain.handle('file:mtimes', (e, files) => {
+ipcMain.handle('file:mtimes', async (e, files) => {
   const out = {};
   if (!trusted(e) || !Array.isArray(files)) return out;
-  for (const f of files) {
-    if (!validPath(f)) { out[f] = null; continue; }
-    try { out[f] = fs.statSync(f).mtimeMs; } catch { out[f] = null; }
-  }
+  await Promise.all(files.map(async (f) => {
+    if (!validPath(f) || !canRead(f)) { out[f] = null; return; }
+    try { out[f] = (await fs.promises.stat(f)).mtimeMs; } catch { out[f] = null; }
+  }));
   return out;
+});
+
+// Event-driven watchers for open documents; falls back cleanly on filesystems that do not support fs.watch.
+const fileWatchers = new Map(); // resolved path -> { watcher, timer }
+function stopWatcher(key) {
+  const entry = fileWatchers.get(key);
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  try { entry.watcher.close(); } catch { /* ignore */ }
+  fileWatchers.delete(key);
+}
+function stopAllWatchers() {
+  for (const key of [...fileWatchers.keys()]) stopWatcher(key);
+}
+
+ipcMain.handle('file:watchSet', (e, files) => {
+  if (!trusted(e) || !Array.isArray(files)) return false;
+  const wanted = new Set();
+  for (const f of files) {
+    if (validPath(f) && canRead(f)) wanted.add(path.resolve(f));
+  }
+  for (const key of [...fileWatchers.keys()]) {
+    if (!wanted.has(key)) stopWatcher(key);
+  }
+  for (const target of wanted) {
+    if (fileWatchers.has(target)) continue;
+    try {
+      const entry = { watcher: null, timer: null };
+      entry.watcher = fs.watch(target, { persistent: false }, () => {
+        if (entry.timer) clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => {
+          entry.timer = null;
+          if (win && !win.isDestroyed()) win.webContents.send('file-changed', target);
+        }, 150);
+      });
+      entry.watcher.on('error', () => stopWatcher(target));
+      fileWatchers.set(target, entry);
+    } catch { /* fallback polling handles this path */ }
+  }
+  return true;
+});
+
+const SEARCH_MAX_FILE = 2 * 1024 * 1024;
+const SEARCH_MAX_HITS = 300;
+
+/** Full-text search across approved files (used by Ctrl+Shift+F Library Search). */
+ipcMain.handle('file:searchInFiles', async (e, files, query, options = {}) => {
+  if (!trusted(e) || !Array.isArray(files) || typeof query !== 'string' || !query.trim()) return [];
+  const q = query;
+  const caseSensitive = !!options.caseSensitive;
+  const wholeWord = !!options.wholeWord;
+  const regex = !!options.regex;
+  let re = null;
+  if (regex || wholeWord) {
+    try {
+      const pat = regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      re = new RegExp(wholeWord ? `\\b(?:${pat})\\b` : pat, caseSensitive ? 'u' : 'iu');
+    } catch { return []; }
+  }
+  const needle = caseSensitive ? q : q.toLowerCase();
+  const allowed = files.filter((f) => validPath(f) && canRead(f));
+  const results = [];
+
+  for (const file of allowed) {
+    if (results.length >= SEARCH_MAX_HITS) break;
+    let text;
+    try { ({ text } = await readTextAsync(file, SEARCH_MAX_FILE)); } catch { continue; }
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    for (let i = 0; i < lines.length && results.length < SEARCH_MAX_HITS; i++) {
+      const line = lines[i];
+      const hit = re ? re.test(line) : (caseSensitive ? line.includes(needle) : line.toLowerCase().includes(needle));
+      if (hit) {
+        const trimmed = line.trim();
+        results.push({ path: file, line: i, preview: trimmed.length > 180 ? trimmed.slice(0, 180) + '…' : trimmed });
+      }
+    }
+  }
+  return results;
 });
 
 ipcMain.handle('shell:reveal', (e, file) => { if (trusted(e) && typeof file === 'string' && path.isAbsolute(file) && !file.includes('\0')) shell.showItemInFolder(file); });

@@ -102,6 +102,7 @@ struct ContentView: View {
         .sheet(item: $state.merge) { MergeView(model: $0) }
         .overlay(alignment: .top) {
             if state.paletteVisible { CommandPalette().padding(.top, 70) }
+            if state.librarySearchVisible { LibrarySearchView().padding(.top, 70) }
         }
         .alert("Ошибка", isPresented: Binding(
             get: { state.errorMessage != nil },
