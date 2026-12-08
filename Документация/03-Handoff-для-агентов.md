@@ -41,17 +41,17 @@ Grizzly/
 │   ├── Library/                     # LibraryStore.swift (виртуальная библиотека, теги, смарт-папки, история)
 │   └── Render/                      # CSVTableView.swift
 ├── QuickLook/                       # Расширение Finder (.appex): PreviewProvider.swift, HTMLRenderer.swift, Info.plist, entitlements
-├── electron/                        # Порт для Windows (Electron 45, vanilla JS/CSS, ~6.2k строк)
-│   ├── main.js                      # Главный процесс: окно, меню, IPC, I/O, права доступа, обновления
+├── electron/                        # Порт для Windows и Linux (Electron 45, vanilla JS/CSS)
+│   ├── main.js                      # Главный процесс: окно, меню, async IPC, fs.watch, поиск по файлам, права доступа
 │   ├── preload.js                   # Узкий contextBridge (`window.api`) + одобрение OS drag-and-drop
-│   ├── fileio.js                    # Кодировки, isModifiedOnDisk, replaceFile, replaceFileIfUnchanged, RecoveryStore (без Electron)
-│   ├── updater.js                   # GitHub Releases API, Range-загрузка, SHA-256, скрипт подмены portable-exe
-│   ├── renderer/                    # index.html, styles.css, base.js, core.js, state.js, ui.js, boot.js, strings-en.js
+│   ├── fileio.js                    # Кодировки, isModifiedOnDisk(Async), replaceFile(Async), RecoveryStore (без Electron)
+│   ├── updater.js                   # GitHub Releases API (Windows .exe / Linux .AppImage), Range-загрузка, SHA-256
+│   ├── renderer/                    # index.html, styles.css, base.js, core.js, state.js, ui-helpers.js, ui-sidebar.js, ui.js, ui-dialogs.js, boot.js, strings-en.js
 │   ├── scripts/                     # gen-strings.js (генерация таблиц перевода), smoke.js (e2e-проверка)
 │   └── package.json, strings-en.json
 ├── resources/                       # AppIcon.icns, assets/ (баннеры README), fonts/ (16 семейств SIL OFL), {ru,en}.lproj/Localizable.strings
 ├── scripts/                         # build-app.sh, make-dmg.sh, test.sh
-├── tests/                           # tests/swift/main.swift + tests/{core,fileio,main,updater,version}.test.cjs
+├── tests/                           # tests/swift/main.swift + tests/{core,fileio,i18n,main,updater,version}.test.cjs + tests/fixtures/core-vectors.json
 ├── samples/                         # Примеры файлов всех поддерживаемых форматов для ручной проверки
 ├── Документация/                    # Единая документация проекта (01-Описание, 02-Промпт-и-ТЗ, 03-Handoff)
 └── website/                         # ИГНОРИРУЕТСЯ В GIT (.gitignore): отдельный локальный репозиторий Slipcast-dev/grizzly-website
@@ -69,7 +69,7 @@ Grizzly/
 # В изолированных песочницах агентов (Codex / Antigravity / Claude Code), если clang не может писать в /var/folders:
 TMPDIR=/tmp CLANG_MODULE_CACHE_PATH=/tmp/grizzly-modcache ./scripts/test.sh
 
-# Только JS-тесты (44 теста):
+# Только JS-тесты (50 тестов, включая i18n и общие фикстуры core-vectors.json):
 node --test tests/*.test.cjs
 
 # Проверка синтаксиса всех JS-файлов Electron:
@@ -90,9 +90,10 @@ OUT=/tmp/grizzly-verify ./scripts/build-app.sh && rm -rf /tmp/grizzly-verify
 # Пересборка таблиц локализации Electron после правки resources/*.lproj/Localizable.strings:
 cd electron && npm run strings
 
-# Запуск Windows-порта из исходников и сборка portable.exe:
+# Запуск Electron-порта из исходников и сборка под Windows (portable.exe) и Linux (AppImage + .deb):
 cd electron && npm start
 cd electron && npm run dist
+cd electron && npm run dist:linux
 ```
 
 > **Важно для агентов в песочнице (macOS):**

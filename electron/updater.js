@@ -65,7 +65,8 @@ async function fetchLatest(currentVersion) {
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-  return parseRelease(await res.json());
+  const suffix = process.platform === 'linux' ? '.AppImage' : ASSET_SUFFIX;
+  return parseRelease(await res.json(), suffix);
 }
 
 const MAX_DOWNLOAD = 500 * 1024 * 1024;
