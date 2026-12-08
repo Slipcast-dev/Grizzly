@@ -12,19 +12,19 @@ body:
     id: platform
     attributes:
       label: Platform
-      options: [macOS Apple Silicon, macOS Intel, Windows x64]
+      options: [macOS Apple Silicon, macOS Intel, Windows x64, Linux x64 (AppImage), Linux x64 (.deb)]
     validations: { required: true }
   - type: input
     id: os
     attributes:
       label: OS version
-      placeholder: macOS 14.5 / Windows 11 23H2
+      placeholder: macOS 14.5 / Windows 11 23H2 / Ubuntu 24.04
     validations: { required: true }
   - type: input
     id: version
     attributes:
       label: Grizzly version
-      placeholder: 3.0.1
+      placeholder: 4.0.0 / Linux 1.0.0
     validations: { required: true }
   - type: textarea
     id: sample

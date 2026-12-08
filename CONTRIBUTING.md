@@ -15,12 +15,12 @@ See [Документация/03-Handoff-для-агентов.md](Докуме�
 
 ```bash
 ./scripts/build-app.sh            # macOS app
-cd electron && npm ci && npm start # Windows port, run from source
+cd electron && npm ci && npm start # Windows & Linux port, run from source
 ```
 
 ## Guidelines
 
-- Keep the macOS and Windows apps behaviorally in sync; a feature change usually touches both `Sources/` and `electron/`.
+- Keep the macOS, Windows, and Linux apps behaviorally in sync; a feature change usually touches both `Sources/` and `electron/`.
 - UI strings: Russian text is the key in `resources/ru.lproj`, English goes in `resources/en.lproj`. Run
   `npm run strings` in `electron/` after editing.
 - No new network access (the update check against GitHub Releases is the only one), telemetry or new runtime dependencies without prior discussion.

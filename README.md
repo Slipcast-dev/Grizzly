@@ -32,15 +32,15 @@ would like to read it, lets you format it without seeing a line of markup, and g
   <img src="resources/assets/downloads.svg" alt="Downloads: macOS Apple Silicon, macOS Intel, Windows x64, Linux x64" width="100%">
 </p>
 
-Get the files from the **[latest release](https://github.com/Slipcast-dev/Grizzly/releases/latest)**.
+Get macOS and Windows builds from the **[latest release](https://github.com/Slipcast-dev/Grizzly/releases/latest)**, and Linux builds from the **[Linux 1.0.0 release](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v1.0.0)** (all builds on [Releases](https://github.com/Slipcast-dev/Grizzly/releases)).
 
 | Platform | File | Notes |
 |---|---|---|
-| macOS 13+, Apple Silicon | `Grizzly-3.0.1-arm64.dmg` | Drag *Grizzly* to *Applications* |
-| macOS 13+, Intel | `Grizzly-3.0.1-x64.dmg` | Drag *Grizzly* to *Applications* |
-| Windows 10/11, x64 | `Grizzly-3.0.1-portable.exe` | Portable, no installer |
-| Linux, x64 (AppImage) | `Grizzly-3.0.1-x86_64.AppImage` | `chmod +x` and run (portable) |
-| Linux, Debian / Ubuntu x64 | `Grizzly-3.0.1-amd64.deb` | `sudo apt install ./Grizzly-3.0.1-amd64.deb` |
+| macOS 13+, Apple Silicon | `Grizzly-4.0.0-arm64.dmg` | Drag *Grizzly* to *Applications* |
+| macOS 13+, Intel | `Grizzly-4.0.0-x64.dmg` | Drag *Grizzly* to *Applications* |
+| Windows 10/11, x64 | `Grizzly-4.0.0-portable.exe` | Portable, no installer |
+| Linux, x64 (AppImage) | `Grizzly-1.0.0-x86_64.AppImage` | `chmod +x` and run (portable) |
+| Linux, Debian / Ubuntu x64 | `Grizzly-1.0.0-amd64.deb` | `sudo apt install ./Grizzly-1.0.0-amd64.deb` |
 
 > [!IMPORTANT]
 > The builds are **not code-signed or notarized**. macOS Gatekeeper and Windows SmartScreen will warn on first
