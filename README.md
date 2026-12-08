@@ -70,7 +70,7 @@ Get macOS and Windows builds from the **[latest release](https://github.com/Slip
 - **Live reload** — kernel file-system watching (`DispatchSource` / `fs.watch`) detects external edits immediately.
 - **7 themes** (Xcode, GitHub, Solarized, Dracula, Monokai, Nord, One Dark), light / dark / follow system, 16 built-in fonts (Cyrillic included) and a font and size of its own for the interface.
 - **Look inside** (macOS) — a quick listing of the contents of folders, archives (zip, tar, 7z, rar …) and disk images (dmg, iso) without opening or unpacking them.
-- **Quick Look in Finder** (macOS) — press Space on Markdown, YAML, CSV or log files to preview them without opening Grizzly.
+- **Quick Look in Finder** (macOS) — press Space on Markdown, YAML, CSV, log files, folders, or ZIP/TAR archives to preview them without opening Grizzly (for `.dmg`, `.7z`, and `.rar`, open/drop the file in Grizzly due to the Quick Look sandbox).
 - **Default app picker** (macOS) — Settings → File types makes Grizzly the default app for chosen extensions.
 - **English and Russian** interface.
 

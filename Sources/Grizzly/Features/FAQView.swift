@@ -331,10 +331,10 @@ enum FAQData {
                 ),
                 FAQItem(
                     id: "quicklook",
-                    questionRu: "Быстрый просмотр и «Заглянуть внутрь»",
-                    answerRu: "Нажмите Пробел на выделенном файле в боковой панели для быстрого просмотра Quick Look, а на папке — чтобы заглянуть внутрь без открытия всех файлов. Grizzly также умеет показывать содержимое архивов (zip, tar, 7z, rar) и образов дисков (dmg, iso) без распаковки, и включает расширение Quick Look для Finder.",
+                    questionRu: "Быстрый просмотр (Quick Look) и «Заглянуть внутрь»",
+                    answerRu: "• Внутри Grizzly: нажмите Пробел на файле в боковой панели для быстрого просмотра, на папке — чтобы заглянуть внутрь без открытия всех файлов, или откройте/перетащите архив (zip, tar, tar.gz, 7z, rar, pkg…) или образ диска (dmg, iso), чтобы увидеть дерево содержимого с размерами без распаковки.\n• В Finder (macOS Quick Look): пробел показывает оформленный просмотр Markdown, YAML, CSV, логов, а также дерево содержимого папок и архивов ZIP/TAR. Форматы, требующие монтирования или внешних утилит (dmg, 7z, rar), ограничены песочницей Quick Look — откройте их в Grizzly для полного просмотра.\n• Если расширение не срабатывает после обновления, включите «Grizzly Quick Look» в Системные настройки → Объекты входа и расширения → Просмотр и выполните в терминале qlmanage -r.",
                     questionEn: "Quick Look and Peek Inside",
-                    answerEn: "Press Space on a selected sidebar file for Quick Look, or on a folder to inspect its contents without opening everything. Grizzly can also preview archives (zip, tar, 7z, rar) and disk images (dmg, iso) without extracting them, and includes a Finder Quick Look extension."
+                    answerEn: "• Inside Grizzly: press Space on a sidebar file for Quick Look, on a folder to inspect its contents without opening every file, or open/drop an archive (zip, tar, tar.gz, 7z, rar, pkg…) or disk image (dmg, iso) to browse its file tree and sizes without extracting.\n• In Finder (macOS Quick Look): pressing Space previews formatted Markdown, YAML, CSV, logs, plus folder trees and ZIP/TAR archive contents. Formats that require mounting or external tools (dmg, 7z, rar) are restricted by the macOS Quick Look sandbox — open them in Grizzly for full inspection.\n• If Finder doesn’t pick up the extension after an update, enable “Grizzly Quick Look” in System Settings → Login Items & Extensions → Quick Look and run qlmanage -r in Terminal."
                 ),
             ]
         ),

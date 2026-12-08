@@ -97,7 +97,7 @@ cd electron && npm run dist:linux
 ## 3.4. Критические инварианты («Не сломай!»)
 
 1. **Ручной список файлов компиляции `swiftc` (Quick Look и тесты):**
-   - `scripts/build-app.sh` компилирует Quick Look ровно из: `QuickLook/*.swift`, `FileLoader.swift`, `FileType.swift`, `CSVTable.swift`, `MarkdownParser.swift`.
+   - `scripts/build-app.sh` компилирует Quick Look ровно из: `QuickLook/*.swift`, `FileLoader.swift`, `FileType.swift`, `CSVTable.swift`, `MarkdownParser.swift`, `ContentsLister.swift`.
    - `scripts/test.sh` также передаёт явный список `.swift`-файлов.
    - **Правило:** не добавляйте в `FileLoader.swift`, `FileType.swift`, `CSVTable.swift`, `MarkdownParser.swift` зависимости на другие файлы (`LineEndings`, `AppState`, `SwiftUI` и т. д.), иначе сборка `GrizzlyQuickLook.appex` упадёт! Если добавляете новый файл в `Core/`, добавьте его в `scripts/test.sh` (а при необходимости — и в `scripts/build-app.sh`).
 
