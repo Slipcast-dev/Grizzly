@@ -104,7 +104,8 @@ function openPalette() {
   let selected = 0;
   let shown = [];
   const list = h('div', { class: 'pal-list' });
-  const close = () => back.remove();
+  const prevFocus = document.activeElement;
+  const close = () => { back.remove(); if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); };
   const run = (item) => { close(); setTimeout(item.run, 0); };
   const paint = () => {
     const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -124,7 +125,7 @@ function openPalette() {
     },
   });
   const back = h('div', { class: 'modal-back modal-palette', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'palette' }, input, list));
+    h('div', { class: 'palette', role: 'dialog', 'aria-modal': 'true' }, input, list));
   $('overlay-root').append(back);
   paint();
   input.focus();
@@ -134,53 +135,75 @@ function openPalette() {
 
 function openLibrarySearch() {
   if (document.querySelector('.modal-lib-search')) return;
-  const close = () => back.remove();
+  const prevFocus = document.activeElement;
+  const close = () => { back.remove(); if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); };
   const resultsEl = h('div', { class: 'pal-list lib-search-list' });
   const statusEl = h('div', { class: 'muted small lib-search-status' }, t('Введите текст для поиска по всем файлам библиотеки.'));
   let seq = 0;
   let timer = null;
+  let hits = [];
+  let selected = 0;
+
+  const openHit = async (hit) => {
+    if (!hit) return;
+    close();
+    await App.open([hit.path]);
+    App.goToLine(hit.line);
+  };
+
+  const paintHits = () => {
+    selected = Math.min(selected, Math.max(0, hits.length - 1));
+    resultsEl.replaceChildren(...hits.map((hit, i) => h('div', {
+      class: 'pal-item lib-search-hit' + (i === selected ? ' on' : ''),
+      onclick: () => openHit(hit),
+    },
+    h('div', { class: 'lib-search-head' },
+      h('span', { class: 'pal-title' }, baseName(hit.path)),
+      h('span', { class: 'muted small' }, `:${hit.line + 1}`)),
+    h('div', { class: 'lib-search-preview muted small ellipsis' }, hit.preview))));
+    const active = resultsEl.querySelector('.pal-item.on');
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  };
 
   const runSearch = async () => {
     const q = input.value.trim();
     const mySeq = ++seq;
     if (!q) {
+      hits = [];
       resultsEl.replaceChildren();
       statusEl.textContent = t('Введите текст для поиска по всем файлам библиотеки.');
       return;
     }
     const paths = Library.data.files.map((f) => f.path);
     if (!paths.length) {
+      hits = [];
       resultsEl.replaceChildren();
       statusEl.textContent = t('Библиотека пуста.');
       return;
     }
     statusEl.textContent = t('Поиск…');
-    const hits = await window.api.searchInFiles(paths, q, { caseSensitive: caseChk.checked });
+    const found = await window.api.searchInFiles(paths, q, { caseSensitive: caseChk.checked });
     if (mySeq !== seq) return;
+    hits = found;
+    selected = 0;
     if (!hits.length) {
       resultsEl.replaceChildren();
       statusEl.textContent = t('Нет совпадений');
       return;
     }
     statusEl.textContent = t('Найдено совпадений: %d', hits.length);
-    resultsEl.replaceChildren(...hits.map((hit) => h('div', {
-      class: 'pal-item lib-search-hit',
-      onclick: async () => {
-        close();
-        await App.open([hit.path]);
-        App.goToLine(hit.line);
-      },
-    },
-    h('div', { class: 'lib-search-head' },
-      h('span', { class: 'pal-title' }, baseName(hit.path)),
-      h('span', { class: 'muted small' }, `:${hit.line + 1}`)),
-    h('div', { class: 'lib-search-preview muted small ellipsis' }, hit.preview))));
+    paintHits();
   };
 
   const input = h('input', {
     class: 'pal-input', type: 'text', spellcheck: false, placeholder: t('Найти во всех файлах…'),
     oninput: () => { clearTimeout(timer); timer = setTimeout(runSearch, 180); },
-    onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } },
+    onkeydown: (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowDown' && hits.length) { e.preventDefault(); selected = Math.min(selected + 1, hits.length - 1); paintHits(); }
+      else if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); selected = Math.max(selected - 1, 0); paintHits(); }
+      else if (e.key === 'Enter' && hits[selected]) { e.preventDefault(); openHit(hits[selected]); }
+    },
   });
   const caseChk = h('input', { type: 'checkbox', onchange: runSearch });
   const bar = h('div', { class: 'lib-search-bar' },
@@ -188,7 +211,7 @@ function openLibrarySearch() {
     h('span', { class: 'grow' }),
     statusEl);
   const back = h('div', { class: 'modal-back modal-lib-search', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'palette lib-search-modal' }, input, bar, resultsEl));
+    h('div', { class: 'palette lib-search-modal', role: 'dialog', 'aria-modal': 'true' }, input, bar, resultsEl));
   $('overlay-root').append(back);
   input.focus();
 }
@@ -196,7 +219,8 @@ function openLibrarySearch() {
 // ---- Smart Folder editor ----------------------------------------------------
 
 function openSmartFolderDialog(existing) {
-  const close = () => back.remove();
+  const prevFocus = document.activeElement;
+  const close = () => { back.remove(); if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); };
   const nameIn = h('input', { type: 'text', class: 'text-in', value: existing ? existing.name : '', placeholder: t('Название смарт-папки') });
   const tagsIn = h('input', {
     type: 'text', class: 'text-in',
@@ -221,8 +245,12 @@ function openSmartFolderDialog(existing) {
     else Library.createSmartFolder(name, rule);
     close();
   };
-  const back = h('div', { class: 'modal-back', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'modal smart-form' },
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+  };
+  const back = h('div', { class: 'modal-back modal-smart', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'modal smart-form', role: 'dialog', 'aria-modal': 'true', onkeydown: onKey },
       h('h3', null, existing ? t('Изменить смарт-папку') : t('Новая смарт-папка')),
       h('label', { class: 'small muted' }, t('Название')), nameIn,
       h('label', { class: 'small muted' }, t('Теги (через запятую)')), tagsIn,
@@ -230,7 +258,7 @@ function openSmartFolderDialog(existing) {
       h('label', { class: 'small muted' }, t('Типы файлов (необязательно)')), typesIn,
       h('div', { class: 'modal-actions' },
         h('button', { class: 'btn ghost', onclick: close }, t('Отмена')),
-        h('button', { class: 'btn', onclick: submit }, t('Сохранить')))));
+        h('button', { class: 'btn primary', onclick: submit }, t('Сохранить')))));
   $('overlay-root').append(back);
   nameIn.focus();
 }
@@ -684,6 +712,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (document.querySelector('.modal-preview')) { closeQuickLook(); return; }
   if (Menus.el || Popover.el) { Menus.close(); Popover.close(); return; }
+  const overlay = document.querySelector('.modal-lib-search, .modal-smart, .modal-palette');
+  if (overlay) { overlay.remove(); return; }
   const settings = document.querySelector('.modal-settings');
   if (settings) { settings.remove(); settingsRefresh = null; return; }
   if (App.errorMessage) { App.errorMessage = null; renderErrorDialog(); return; }

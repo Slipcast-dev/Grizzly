@@ -25,6 +25,7 @@ function renderToolbar() {
     h('div', { class: 'tb-right' },
       btn(App.isSplit ? 'rightPane' : 'split', t('Два файла рядом (⌘\\)'), () => App.toggleSplit(), { disabled: noDocs, class: 'tb' + (App.isSplit ? ' active' : '') }),
       btn('search', t('Найти (⌘F)'), () => App.showFind(), { disabled: noDocs }),
+      btn('docSearch', t('Найти во всех файлах…'), () => openLibrarySearch(), { disabled: Library.data.files.length === 0 }),
       h('button', {
         class: 'tb', title: t('Оглавление'), disabled: !App.current || !Outline.items(App.textFor(App.current), App.current.type).length,
         'data-popover-anchor': '1', onclick: (e) => toggleOutlinePopover(e.currentTarget),
@@ -188,12 +189,23 @@ function renderMain() {
 }
 
 function renderEmpty() {
+  const recents = Library.recents.slice(0, 5);
+  const recentBlock = recents.length
+    ? h('div', { class: 'empty-recents' },
+      h('div', { class: 'empty-recents-title' }, t('Недавние файлы')),
+      ...recents.map((entry) => h('button', {
+        class: 'empty-recent-btn',
+        title: entry.path,
+        onclick: () => App.open([entry.path]),
+      }, typeIcon(fileTypeOf(entry.path), 14), h('span', { class: 'ellipsis grow' }, entry.name))))
+    : null;
   $('empty').replaceChildren(
     h('div', { class: 'empty-card' },
       icon('docSearch', 46),
       h('div', { class: 'empty-title' }, t('Откройте файл')),
       h('div', { class: 'muted center pre' }, t('Перетащите Markdown или текстовый файл в окно\nили нажмите ⌘O.')),
-      h('button', { class: 'btn', onclick: () => openFiles() }, t('Открыть…'))));
+      h('button', { class: 'btn primary', onclick: () => openFiles() }, t('Открыть…')),
+      recentBlock));
 }
 
 function renderFind() {
@@ -223,6 +235,15 @@ function renderFind() {
 
 function renderTabs() {
   const bar = $('tabs');
+  if (!bar.dataset.wheelBound) {
+    bar.dataset.wheelBound = '1';
+    bar.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && bar.scrollWidth > bar.clientWidth) {
+        e.preventDefault();
+        bar.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+  }
   const scroll = bar.scrollLeft;
   bar.replaceChildren(...App.documents.map(tabItem));
   bar.scrollLeft = scroll;
@@ -340,10 +361,20 @@ function placeholder(pane) {
     h('button', { class: 'btn', onclick: () => { App.focus(pane); openFiles(); } }, t('Открыть файл…')));
 }
 
+function lineEndingLabel(doc) {
+  const dom = doc.lineEndings && doc.lineEndings.dominant;
+  if (dom === '\r\n') return 'CRLF';
+  if (dom === '\r') return 'CR';
+  return 'LF';
+}
+
 function statusBar(doc) {
-  return h('div', { class: 'status' },
-    h('span', null, `${TYPE_TITLES[doc.type]} · ${doc.encoding}`),
-    h('span', null, t('%lld строк · %lld слов', doc.lines.length, doc.wordCount)));
+  const mins = PROSE.includes(doc.type) && doc.wordCount >= 100 ? Math.max(1, Math.round(doc.wordCount / 200)) : 0;
+  const readPart = mins ? ` · ${t('~%d мин', mins)}` : '';
+  return h('div', { class: 'status', dataset: { doc: doc.id } },
+    h('span', null, `${TYPE_TITLES[doc.type]} · ${doc.encoding} · ${lineEndingLabel(doc)}`),
+    h('span', { class: 'status-cursor' }, ''),
+    h('span', null, t('%lld строк · %lld слов', doc.lines.length, doc.wordCount) + readPart));
 }
 
 // ---- Content ----------------------------------------------------------------
@@ -625,6 +656,19 @@ function editorView(doc, pane, size) {
       document.execCommand('insertText', false, '\t');
     }
   });
+  const updateCursor = () => {
+    const pos = area.selectionStart || 0;
+    const before = area.value.slice(0, pos);
+    const nl = before.lastIndexOf('\n');
+    const line = (before.match(/\n/g) || []).length + 1;
+    const col = pos - nl;
+    const slot = area.closest('.pane')?.querySelector('.status-cursor');
+    if (slot) slot.textContent = t('Стр %d, Кол %d', line, col);
+  };
+  area.addEventListener('keyup', updateCursor);
+  area.addEventListener('click', updateCursor);
+  area.addEventListener('input', updateCursor);
+  setTimeout(updateCursor, 0);
   area.addEventListener('pointerdown', () => App.focus(pane));
 
   const saved = editorMemory.get(doc.id);

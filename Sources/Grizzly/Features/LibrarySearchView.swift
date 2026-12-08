@@ -8,6 +8,8 @@ struct LibrarySearchView: View {
     @State private var query = ""
     @State private var caseSensitive = false
     @State private var hits: [TextSearch.FileHit] = []
+    @State private var selected = 0
+    @State private var monitor: Any?
     @State private var isSearching = false
     @State private var searchSeq = 0
     @FocusState private var focused: Bool
@@ -19,6 +21,9 @@ struct LibrarySearchView: View {
                 .font(.title3)
                 .padding(12)
                 .focused($focused)
+                .onSubmit {
+                    if !hits.isEmpty { open(hits[min(selected, hits.count - 1)]) }
+                }
                 .onExitCommand { state.librarySearchVisible = false }
             Divider()
             HStack(spacing: 12) {
@@ -39,7 +44,7 @@ struct LibrarySearchView: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(hits) { hit in
+                    ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(hit.url.lastPathComponent).fontWeight(.medium).lineLimit(1)
@@ -53,8 +58,9 @@ struct LibrarySearchView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
+                        .background(index == min(selected, max(0, hits.count - 1)) ? theme.match.opacity(0.5) : .clear)
                         .contentShape(Rectangle())
-                        .onTapGesture { open(hit) }
+                        .onTapGesture { selected = index; open(hit) }
                         Divider().opacity(0.4)
                     }
                 }
@@ -66,9 +72,19 @@ struct LibrarySearchView: View {
         .cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.15)))
         .shadow(radius: 24)
-        .onAppear { focused = true }
-        .onChange(of: query) { _ in scheduleSearch() }
-        .onChange(of: caseSensitive) { _ in scheduleSearch() }
+        .onAppear {
+            focused = true
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                switch event.keyCode {
+                case 125: selected = min(selected + 1, max(0, hits.count - 1)); return nil
+                case 126: selected = max(selected - 1, 0); return nil
+                default: return event
+                }
+            }
+        }
+        .onDisappear { if let monitor { NSEvent.removeMonitor(monitor) } }
+        .onChange(of: query) { _ in selected = 0; scheduleSearch() }
+        .onChange(of: caseSensitive) { _ in selected = 0; scheduleSearch() }
     }
 
     private func scheduleSearch() {
@@ -88,6 +104,7 @@ struct LibrarySearchView: View {
             DispatchQueue.main.async {
                 guard seq == searchSeq else { return }
                 hits = found
+                selected = 0
                 isSearching = false
             }
         }

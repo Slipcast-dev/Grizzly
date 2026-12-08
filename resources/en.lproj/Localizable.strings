@@ -432,3 +432,7 @@
 "Совпадает любой тег" = "Match any tag";
 "Типы файлов (необязательно)" = "File types (optional)";
 "Нет подходящих файлов." = "No matching files.";
+"Недавние файлы" = "Recent Files";
+"~%d мин" = "~%d min";
+"Стр %d, Кол %d" = "Ln %d, Col %d";
+"Найти во всех файлах (⌘⇧F)" = "Find in All Files (⌘⇧F)";
