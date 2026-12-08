@@ -3,7 +3,9 @@
   "productName": "Grizzly",
   "version": "3.0.1",
   "codename": "Forest",
-  "description": "Reader for Markdown and text files (Windows/Electron port of Grizzly)",
+  "description": "Reader for Markdown and text files (Windows & Linux Electron port of Grizzly)",
+  "homepage": "https://github.com/Slipcast-dev/Grizzly",
+  "desktopName": "grizzly.desktop",
   "main": "main.js",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
@@ -58,6 +60,8 @@
           ]
         }
       ],
+      "maintainer": "Slipcast-dev <noreply@github.com>",
+      "syncDesktopName": true,
       "icon": "assets/icon.png",
       "category": "Office;TextEditor;Utility",
       "artifactName": "Grizzly-${version}-${arch}.${ext}"
