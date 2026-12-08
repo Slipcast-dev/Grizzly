@@ -625,6 +625,10 @@ struct SidebarView: View {
             state.errorMessage = L("Файл «%@» не найден. Возможно, он перемещён или удалён.", library.file(id)?.name ?? "")
             return
         }
+        if ContentsLister.isContainer(url) {
+            state.previewContents(of: url)
+            return
+        }
         previewURL = url
     }
 

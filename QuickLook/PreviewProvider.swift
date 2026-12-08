@@ -18,6 +18,18 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     }
 
     private static func render(_ url: URL) throws -> String {
+        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        if isDir || ContentsLister.isContainer(url) {
+            do {
+                let listing = try ContentsLister.list(url)
+                return HTMLRenderer.page(title: url.lastPathComponent,
+                                         body: HTMLRenderer.contents(name: url.lastPathComponent, listing: listing))
+            } catch {
+                let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init)
+                return HTMLRenderer.page(title: url.lastPathComponent,
+                                         body: HTMLRenderer.contentsUnavailable(name: url.lastPathComponent, size: fileSize))
+            }
+        }
         let (text, _, truncated) = try FileLoader.readPrefix(url, maxBytes: maxBytes)
         let lines = text.components(separatedBy: .newlines)
         let body: String

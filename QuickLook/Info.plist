@@ -23,6 +23,19 @@
         <string>public.comma-separated-values-text</string>
         <string>public.tab-separated-values-text</string>
         <string>com.apple.log</string>
+        <string>public.folder</string>
+        <string>public.archive</string>
+        <string>public.zip-archive</string>
+        <string>public.tar-archive</string>
+        <string>org.gnu.gnu-tar-archive</string>
+        <string>org.gnu.gnu-zip-tar-archive</string>
+        <string>org.7-zip.7-zip-archive</string>
+        <string>com.rarlab.rar-archive</string>
+        <string>com.apple.xar-archive</string>
+        <string>com.apple.installer-package-archive</string>
+        <string>com.apple.disk-image</string>
+        <string>com.apple.disk-image-udif</string>
+        <string>public.iso-image</string>
       </array>
       <key>QLIsDataBasedPreview</key><true/>
       <key>QLSupportsSearchableItems</key><false/>
