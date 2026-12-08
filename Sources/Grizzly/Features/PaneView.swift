@@ -149,11 +149,29 @@ struct StatusBar: View {
     let document: Document
     @Environment(\.theme) private var theme
 
+    private var lineEndingLabel: String {
+        switch document.lineEndings.dominant {
+        case "\r\n": return "CRLF"
+        case "\r": return "CR"
+        default: return "LF"
+        }
+    }
+
+    private var readingMinutes: Int {
+        let isProse = document.type == .markdown || document.type == .text || document.type == .rtf || document.type == .tex
+        guard isProse, document.wordCount >= 100 else { return 0 }
+        return max(1, Int((Double(document.wordCount) / 200.0).rounded()))
+    }
+
     var body: some View {
         HStack {
-            Text("\(document.type.title) · \(document.encoding)")
+            Text("\(document.type.title) · \(document.encoding) · \(lineEndingLabel)")
             Spacer()
-            Text("\(document.lines.count) строк · \(document.wordCount) слов")
+            if readingMinutes > 0 {
+                Text("\(document.lines.count) строк · \(document.wordCount) слов · \(L("~%d мин", readingMinutes))")
+            } else {
+                Text("\(document.lines.count) строк · \(document.wordCount) слов")
+            }
         }
         .font(AppFont.caption)
         .foregroundColor(theme.secondary)
