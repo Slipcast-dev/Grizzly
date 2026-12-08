@@ -123,6 +123,7 @@ function openPalette() {
     cmd(t('Печатная машинка'), () => toggleTypewriter());
     cmd(t('Два файла рядом'), () => App.toggleSplit());
     cmd(t('Синхронная прокрутка'), () => toggleSyncScroll());
+    if (App.documents.length >= 2) cmd(t('Сравнить с другим файлом…'), () => openCompareDialog());
     if (App.changedOnDisk.has(doc.id)) cmd(t('Сравнить с файлом на диске…'), () => App.compareWithDisk(doc.id));
     for (const o of Outline.items(App.textFor(doc), doc.type)) {
       items.push({ title: o.title, detail: t('Перейти · строка %d', o.line + 1), run: () => App.goToLine(o.line) });
@@ -755,6 +756,45 @@ function toggleSyncScroll() {
   notify(App.ui.syncScroll ? t('Синхронная прокрутка включена.') : t('Синхронная прокрутка выключена.'));
 }
 
+function openCompareDialog() {
+  const cur = App.current;
+  const others = App.documents.filter((d) => !cur || d.id !== cur.id);
+  if (!cur || !others.length) return;
+  const prevFocus = document.activeElement;
+  const close = () => { back.remove(); if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); };
+  const diffBox = h('div', { class: 'diff' });
+  const summary = h('span', { class: 'muted small' }, '');
+  const sel = h('select', { class: 'text-in' }, ...others.map((d) => h('option', { value: d.id }, d.name)));
+
+  const renderDiff = () => {
+    const other = others.find((d) => d.id === sel.value) || others[0];
+    const rows = LineDiff.diff(App.textFor(cur).split('\n'), App.textFor(other).split('\n'));
+    const added = rows.filter((r) => r.op === 'insert').length;
+    const removed = rows.filter((r) => r.op === 'delete').length;
+    summary.textContent = `+${added} / −${removed}`;
+    const mark = { insert: '+ ', delete: '− ', equal: '  ' };
+    const frag = document.createDocumentFragment();
+    for (const r of rows) {
+      const cls = r.op === 'insert' ? ' only-mine' : r.op === 'delete' ? ' only-disk' : '';
+      frag.append(h('div', { class: 'diff-row' + cls }, mark[r.op] + r.text));
+    }
+    diffBox.replaceChildren(frag);
+  };
+  sel.onchange = renderDiff;
+  renderDiff();
+
+  const back = h('div', { class: 'modal-back modal-smart', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'dialog merge', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'head' },
+        h('strong', null, `${cur.name} ↔ `),
+        sel,
+        summary,
+        h('span', { class: 'grow' }),
+        h('button', { class: 'btn', onclick: close }, t('Закрыть'))),
+      diffBox));
+  $('overlay-root').append(back);
+}
+
 function runCommand(action) {
   switch (action) {
     case 'open': openFiles(); break;
@@ -769,6 +809,7 @@ function runCommand(action) {
     case 'replace': if (App.documents.length) { App.isReplaceVisible = true; App.showFind(); } break;
     case 'searchLibrary': openLibrarySearch(); break;
     case 'goToLine': openGoToLine(); break;
+    case 'compareFiles': openCompareDialog(); break;
     case 'exportHtml': exportCurrent('html'); break;
     case 'exportPdf': exportCurrent('pdf'); break;
     case 'print': if (App.current) window.print(); break;

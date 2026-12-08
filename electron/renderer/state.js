@@ -371,7 +371,17 @@ const App = {
   isSplit: false,
   focusedPane: 'left',
   pinnedTabs: new Set(),
+  tailDocs: new Set(),
   isPinned(id) { return this.pinnedTabs.has(id); },
+  toggleTail(id) {
+    if (this.tailDocs.has(id)) this.tailDocs.delete(id);
+    else {
+      this.tailDocs.add(id);
+      const doc = this.documents.find((d) => d.id === id);
+      if (doc) this.scrollTarget = { unit: Math.max(0, doc.lines.length - 1), match: null, token: ++this.scrollToken };
+    }
+    this.render(['main']);
+  },
   togglePin(id) {
     if (this.pinnedTabs.has(id)) this.pinnedTabs.delete(id);
     else this.pinnedTabs.add(id);
@@ -555,6 +565,9 @@ const App = {
     this.noteTags(fresh);
     this.documents[i] = fresh;
     this.recomputeMatches(false);
+    if (this.tailDocs && this.tailDocs.has(id)) {
+      this.scrollTarget = { unit: Math.max(0, fresh.lines.length - 1), match: null, token: ++this.scrollToken };
+    }
     this.render(['main']);
   },
 

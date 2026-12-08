@@ -466,3 +466,6 @@
 "Закрепить вкладку" = "Pin Tab";
 "Открепить вкладку" = "Unpin Tab";
 "Закреплённая вкладка" = "Pinned tab";
+"Сравнить с другим файлом…" = "Compare with Another File…";
+"Фильтр строк CSV…" = "Filter CSV rows…";
+"Автопрокрутка вниз при обновлении лога" = "Auto-scroll to bottom when log updates";

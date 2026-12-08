@@ -236,6 +236,7 @@ function buildMenu() {
         { type: 'separator' },
         item('Два файла рядом', 'split', 'CmdOrCtrl+\\'),
         item('Синхронная прокрутка', 'toggleSyncScroll'),
+        item('Сравнить с другим файлом…', 'compareFiles'),
       ],
     },
     {

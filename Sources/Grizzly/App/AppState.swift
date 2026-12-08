@@ -28,7 +28,16 @@ final class AppState: ObservableObject {
     @Published var isSplit = false
     @Published var focusedPane: Pane = .left
     @Published var pinnedTabs: Set<UUID> = []
+    @Published var tailDocs: Set<UUID> = []
     func isPinned(_ id: UUID) -> Bool { pinnedTabs.contains(id) }
+    func toggleTail(_ id: UUID) {
+        if tailDocs.contains(id) { tailDocs.remove(id) } else {
+            tailDocs.insert(id)
+            if let doc = documents.first(where: { $0.id == id }) {
+                scrollTarget = ScrollTarget(unit: max(0, doc.lines.count - 1))
+            }
+        }
+    }
     func togglePin(_ id: UUID) {
         if pinnedTabs.contains(id) { pinnedTabs.remove(id) } else { pinnedTabs.insert(id) }
         documents.sort { pinnedTabs.contains($0.id) && !pinnedTabs.contains($1.id) }
@@ -558,6 +567,9 @@ final class AppState: ObservableObject {
             drafts[id] = nil
             changedOnDisk.remove(id)
             recomputeMatches(reset: false)
+            if tailDocs.contains(id) {
+                scrollTarget = ScrollTarget(unit: max(0, fresh.lines.count - 1))
+            }
         } catch {
             changedOnDisk.remove(id)
             errorMessage = L("Не удалось обновить «%@».", old.name)

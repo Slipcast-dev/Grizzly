@@ -524,3 +524,24 @@ body.focus-mode #toolbar, body.focus-mode #tabs, body.focus-mode .status { opaci
 body.focus-mode #toolbar:hover, body.focus-mode #tabs:hover, body.focus-mode .status:hover { opacity: 1; }
 body.focus-mode .reading, body.focus-mode .editor-wrap { max-width: 720px; margin-left: auto; margin-right: auto; }
 .tab-pin { font-size: 11px; opacity: 0.75; }
+
+/* ---- CSV tools & Log Tail chip ---- */
+
+.csv-tools { display: flex; align-items: center; gap: 10px; padding: 0 0 10px; }
+.csv-filter-in {
+  padding: 5px 9px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); min-width: 220px; user-select: text;
+}
+.csv-cell.sortable { cursor: pointer; user-select: none; }
+.csv-cell.sortable:hover { color: var(--accent); }
+
+.tail-chip {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--secondary);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.tail-chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
