@@ -613,18 +613,33 @@ final class LibraryStore: ObservableObject {
         file(fileID).map { ($0.tags + $0.inlineTags).contains { $0.caseInsensitiveCompare(tag) == .orderedSame } } ?? false
     }
 
-    /// `#word` tags in prose: a hash right before a letter or digit, not part of a word, link or entity.
+    /// `#word` tags in prose plus `tags:` listed in leading YAML frontmatter.
     static func extractTags(from text: String) -> [String] {
-        guard text.contains("#"),
-              let regex = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_#&/=:])#([" + tagBody + "]+)") else { return [] }
-        let ns = text as NSString
         var seen = Set<String>()
         var result: [String] = []
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+        for ft in MarkdownParser.frontmatterTags(lines) {
+            let tag = ft.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+            if !tag.isEmpty, !isNoise(tag), seen.insert(tag.lowercased()).inserted { result.append(tag) }
+        }
+        guard text.contains("#"),
+              let regex = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_#&/=:])#([" + tagBody + "]+)") else { return result }
+        let ns = text as NSString
         for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             let tag = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
             if !tag.isEmpty, !isNoise(tag), seen.insert(tag.lowercased()).inserted { result.append(tag) }
         }
         return result
+    }
+
+    /// Resolves a `[[target]]` wikilink against files in the library (matches full name or stem, case-insensitively).
+    func resolveWikilink(_ target: String) -> LibraryFile? {
+        let q = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return nil }
+        return data.files.first { f in
+            f.name.caseInsensitiveCompare(q) == .orderedSame
+                || (f.name as NSString).deletingPathExtension.caseInsensitiveCompare(q) == .orderedSame
+        }
     }
 
     /// Matches `#tag` the way `extractTags` reads tags, for one specific tag.

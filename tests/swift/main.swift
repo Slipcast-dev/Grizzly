@@ -137,6 +137,7 @@ func kinds(_ blocks: [MDBlock]) -> [String] {
         case .quote: return "quote"
         case .rule: return "rule"
         case .table: return "table"
+        case .frontmatter: return "frontmatter"
         case .aligned(let a, _): return "aligned-\(a.rawValue)"
         }
     }
@@ -513,6 +514,79 @@ do {
     check(tr.recoverable.map(\.path) == [avail.path], "triage marks differing draft as recoverable")
     check(tr.unavailable.map(\.path) == [missing.path], "triage keeps missing-source draft in unavailable")
     check(triageStore.entries().contains { $0.path == missing.path }, "unavailable draft is never auto-deleted")
+
+    // Shared golden fixtures (tests/fixtures/core-vectors.json)
+    let fixtureURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("tests/fixtures/core-vectors.json")
+    if let data = try? Data(contentsOf: fixtureURL),
+       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if let fms = json["frontmatter"] as? [[String: Any]] {
+            for v in fms {
+                let lines = v["lines"] as? [String] ?? []
+                let expectedTags = v["expectedTags"] as? [String] ?? []
+                let expectedFirst = v["expectedFirstBlock"] as? String ?? ""
+                let blocks = MarkdownParser.parse(lines)
+                check(kinds(blocks).first == expectedFirst, "fixture frontmatter block: \(v["name"] ?? "")")
+                check(MarkdownParser.frontmatterTags(lines) == expectedTags, "fixture frontmatter tags: \(v["name"] ?? "")")
+            }
+        }
+        if let wls = json["wikilinks"] as? [[String: Any]] {
+            for v in wls {
+                let text = v["text"] as? String ?? ""
+                let expected = v["expected"] as? [[String: String]] ?? []
+                let got = MarkdownParser.wikilinks(in: text)
+                check(got.count == expected.count && zip(got, expected).allSatisfy { $0.0.target == $0.1["target"] && $0.0.label == $0.1["label"] },
+                      "fixture wikilinks: \(v["name"] ?? "")")
+            }
+        }
+        if let merges = json["merge"] as? [[String: Any]] {
+            for v in merges {
+                let base = v["base"] as? [String] ?? []
+                let mine = v["mine"] as? [String] ?? []
+                let theirs = v["theirs"] as? [String] ?? []
+                let expLines = v["expectedLines"] as? [String] ?? []
+                let expConf = v["expectedConflicts"] as? Int ?? 0
+                let merged = LineDiff.merge(base: base, mine: mine, theirs: theirs)
+                check(merged.conflicts == expConf && merged.lines == expLines, "fixture merge: \(v["name"] ?? "")")
+            }
+        }
+        if let tables = json["tables"] as? [[String: Any]] {
+            for v in tables {
+                let lines = v["lines"] as? [String] ?? []
+                let expHeader = v["expectedHeader"] as? [String] ?? []
+                let expRows = v["expectedRows"] as? [[String]] ?? []
+                let blocks = MarkdownParser.parse(lines)
+                if case .table(let h, let r) = blocks.first {
+                    check(h == expHeader && r == expRows, "fixture table: \(v["name"] ?? "")")
+                } else {
+                    check(false, "fixture table did not parse: \(v["name"] ?? "")")
+                }
+            }
+        }
+    } else {
+        check(false, "could not load tests/fixtures/core-vectors.json")
+    }
+
+    // Myers diff on large 5000-line file with small edits
+    let bigBase = (0..<5000).map { "line-\($0)" }
+    var bigMine = bigBase; bigMine[10] = "line-10-mine"
+    var bigTheirs = bigBase; bigTheirs[4990] = "line-4990-theirs"
+    let bigMerged = LineDiff.merge(base: bigBase, mine: bigMine, theirs: bigTheirs)
+    check(bigMerged.conflicts == 0 && bigMerged.lines.count == 5000
+          && bigMerged.lines[10] == "line-10-mine" && bigMerged.lines[4990] == "line-4990-theirs",
+          "Myers diff merges large 5000-line files cleanly")
+
+    // Multi-file full-text search
+    let f1 = dir.appendingPathComponent("search1.md")
+    let f2 = dir.appendingPathComponent("search2.md")
+    try "alpha\nNeedle here\nomega\n".write(to: f1, atomically: true, encoding: .utf8)
+    try "nothing here\n".write(to: f2, atomically: true, encoding: .utf8)
+    let fileHits = TextSearch.searchFiles([f1, f2], query: "needle")
+    check(fileHits.count == 1 && fileHits[0].url == f1 && fileHits[0].line == 1, "TextSearch.searchFiles finds matches across files")
+
+    // Frontmatter tags indexed by LibraryStore.extractTags
+    let fmDoc = "---\ntags: [swift, release]\n---\nBody with #notes\n"
+    check(LibraryStore.extractTags(from: fmDoc) == ["swift", "release", "notes"], "extractTags indexes YAML frontmatter tags alongside #hashtags")
 } catch {
     check(false, "audit regression tests threw: \(error)")
 }

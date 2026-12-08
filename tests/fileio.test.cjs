@@ -81,3 +81,24 @@ test('replaceFile preserves original file when atomic replacement fails', { skip
     fs.chmodSync(roDir, 0o755);
   }
 });
+
+test('replaceFileIfUnchangedAsync detects external edits and saves atomically', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grizzly-async-'));
+  try {
+    const file = path.join(dir, 'note.md');
+    fs.writeFileSync(file, 'initial', 'utf8');
+    const st = fs.statSync(file);
+    await io.replaceFileIfUnchangedAsync(file, Buffer.from('updated', 'utf8'), st.mtimeMs);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'updated');
+
+    const st2 = fs.statSync(file);
+    fs.utimesSync(file, new Date(st2.atimeMs), new Date(st2.mtimeMs + 5000));
+    await assert.rejects(
+      () => io.replaceFileIfUnchangedAsync(file, Buffer.from('overwrite', 'utf8'), st2.mtimeMs),
+      (err) => err && err.code === 'ECONFLICT'
+    );
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'updated');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

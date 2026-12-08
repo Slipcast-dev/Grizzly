@@ -1,225 +1,4 @@
-/* Views: sidebar, toolbar, tabs, panes, find bar, dialogs. Port of Features/*.swift and Render/*.swift. */
-
-// ---- Helpers ---------------------------------------------------------------
-
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v == null || v === false) continue;
-      if (k === 'class') el.className = v;
-      else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
-      else if (k === 'dataset') Object.assign(el.dataset, v);
-      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-      else if (k in el) el[k] = v;
-      else el.setAttribute(k, v === true ? '' : v);
-    }
-  }
-  for (const kid of kids.flat(Infinity)) {
-    if (kid == null || kid === false) continue;
-    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-
-const ICONS = {
-  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/>',
-  folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
-  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
-  split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
-  rightPane: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7z" fill="currentColor"/>',
-  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
-  x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  xCircle: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M9 9l6 6M15 9l-6 6" stroke="var(--bg)"/>',
-  up: '<path d="m6 15 6-6 6 6"/>',
-  down: '<path d="m6 9 6 6 6-6"/>',
-  right: '<path d="m9 6 6 6-6 6"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
-  docRich: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
-  doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
-  docPlain: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 12h6M9 15h6M9 18h4"/>',
-  docSearch: '<path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M13 3l5 5v2"/><circle cx="16" cy="16" r="3.5"/><path d="m21 21-2.5-2.5"/>',
-  docPlus: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>',
-  palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21c-1.5 0-2-1-1.5-2s1-1.5 0-2.5-1.5-1.5-.5-2.5 2.5-.5 4-.5c1.5 0 3 0 3 1.5"/>',
-  type: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
-  code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
-  braces: '<path d="M8 4c-2 0-3 1-3 3v2c0 1-1 3-2 3 1 0 2 2 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1 1 3 2 3-1 0-2 2-2 3v2c0 2-1 3-3 3"/>',
-  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
-  list: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h.01M7 12h.01M7 15h.01M11 9h6M11 12h6M11 15h6"/>',
-  warning: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
-  tag: '<path d="M3 12V4h8l10 10-8 8z"/><path d="M7.5 8.5h.01"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  check: '<path d="m5 12 5 5 9-10"/>',
-  refresh: '<path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/>',
-};
-
-function icon(name, size = 16, fill = false) {
-  const span = document.createElement('span');
-  span.className = 'ico';
-  span.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${fill ? 'currentColor' : 'none'}" `
-    + `stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
-  return span;
-}
-
-const typeIcon = (type, size = 15) => icon(TYPE_ICONS[type] || 'docPlain', size);
-const $ = (id) => document.getElementById(id);
-
-function relativeTime(iso) {
-  const diff = (Date.parse(iso) - Date.now()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(LANG === 'ru' ? 'ru' : 'en', { numeric: 'auto', style: 'short' });
-  const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]];
-  for (const [unit, secs] of units) if (Math.abs(diff) >= secs) return rtf.format(Math.round(diff / secs), unit);
-  return rtf.format(Math.round(diff), 'second');
-}
-
-/** Wraps every `#tag` inside `el` in a span (class `hashtag`: colored, clickable); text inside marks and syntax spans is covered. */
-function paintTags(el, cls = 'hashtag') {
-  if (!el.textContent.includes('#')) return;
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const nodes = [];
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.includes('#') && !n.parentElement.closest('.' + cls)) nodes.push(n);
-  for (const node of nodes) {
-    const found = Library.tagMatches(node.nodeValue);
-    for (let k = found.length - 1; k >= 0; k--) {
-      const { index, length, tag } = found[k];
-      const mid = node.splitText(index);
-      mid.splitText(length);
-      const span = document.createElement('span');
-      span.className = cls;
-      span.dataset.tag = tag;
-      mid.parentNode.insertBefore(span, mid);
-      span.appendChild(mid);
-    }
-  }
-}
-
-const PROSE = ['markdown', 'text', 'rtf', 'tex'];
-
-// ---- Notifications ---------------------------------------------------------------
-
-/** A short message at the bottom of the window; it fades after a couple of seconds (a newer one replaces it). */
-let toastTimer = null;
-function notify(text, iconName = 'check') {
-  const root = $('overlay-root');
-  root.querySelectorAll('.toast').forEach((n) => n.remove());
-  const el = h('div', { class: 'toast' }, icon(iconName, 16), h('span', null, text));
-  root.append(el);
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 250); }, 2400);
-}
-App.notify = notify;
-
-// ---- Context menus and popovers -------------------------------------------
-
-const Menus = {
-  el: null,
-
-  close() {
-    if (this.el) { this.el.remove(); this.el = null; }
-  },
-
-  build(items) {
-    const menu = h('div', { class: 'menu' });
-    for (const item of items) {
-      if (item.separator) { menu.append(h('div', { class: 'sep' })); continue; }
-      const row = h('div', {
-        class: 'mi' + (item.disabled ? ' disabled' : '') + (item.danger ? ' danger' : ''),
-        onclick: () => {
-          if (item.disabled || item.submenu) return;
-          Menus.close();
-          item.action();
-        },
-      }, h('span', null, item.label), item.submenu ? icon('right', 12) : null);
-      if (item.submenu) row.append(Object.assign(this.build(item.submenu), { className: 'menu sub' }));
-      menu.append(row);
-    }
-    return menu;
-  },
-
-  show(x, y, items) {
-    this.close();
-    const menu = this.build(items);
-    menu.classList.add('ctx');
-    $('overlay-root').append(menu);
-    const r = menu.getBoundingClientRect();
-    menu.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px';
-    menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px';
-    this.el = menu;
-  },
-
-  at(event, items) {
-    event.preventDefault();
-    this.show(event.clientX, event.clientY, items);
-  },
-
-  below(anchor, items) {
-    const r = anchor.getBoundingClientRect();
-    this.show(r.left, r.bottom + 2, items);
-  },
-};
-
-const Popover = {
-  el: null,
-  close() {
-    if (this.el) { this.el.remove(); this.el = null; }
-  },
-  show(anchor, content) {
-    this.close();
-    const pop = h('div', { class: 'popover' }, content);
-    $('overlay-root').append(pop);
-    const a = anchor.getBoundingClientRect();
-    const r = pop.getBoundingClientRect();
-    pop.style.left = Math.max(8, Math.min(a.right - r.width, innerWidth - r.width - 8)) + 'px';
-    pop.style.top = a.bottom + 6 + 'px';
-    this.el = pop;
-  },
-};
-
-document.addEventListener('mousedown', (e) => {
-  if (Menus.el && !Menus.el.contains(e.target)) Menus.close();
-  if (Popover.el && !Popover.el.contains(e.target) && !e.target.closest('[data-popover-anchor]')) Popover.close();
-}, true);
-window.addEventListener('blur', () => { Menus.close(); });
-
-// ---- Render scheduling -----------------------------------------------------
-
-const pendingParts = new Set();
-let flushScheduled = false;
-
-App.render = (parts) => {
-  parts.forEach((p) => pendingParts.add(p));
-  if (!flushScheduled) { flushScheduled = true; setTimeout(flush, 0); }
-};
-
-function flush() {
-  flushScheduled = false;
-  const has = (p) => pendingParts.has('all') || pendingParts.has(p);
-  const sidebar = has('sidebar');
-  const toolbar = has('toolbar') || has('main');
-  const main = has('main');
-  const tabs = !main && has('tabs');
-  const dialogs = has('dialogs');
-  pendingParts.clear();
-
-  if (sidebar) renderSidebar();
-  if (toolbar) renderToolbar();
-  if (main) renderMain();
-  else if (tabs) { renderTabs(); updatePaneFocus(); }
-  if (dialogs) renderErrorDialog();
-  if (main || toolbar) {
-    const cur = App.current;
-    document.title = cur ? `${cur.name} — Grizzly` : 'Grizzly';
-  }
-}
-
-Library.onChange = () => App.render(['sidebar', 'toolbar']);
+/* Main workspace: toolbar, tabs, find bar, panes and document renderers. */
 
 // ---- Toolbar ---------------------------------------------------------------
 
@@ -325,503 +104,6 @@ function syncBookmarks() {
   renderToolbar();
 }
 
-// ---- Sidebar ---------------------------------------------------------------
-
-const SidebarUI = {
-  query: '',
-  tags: [], // selected tags: the list shows the files that carry all of them
-  isNaming: false,
-  newName: '',
-  nameError: null,
-  pendingMove: null,
-  renamingID: null,
-  renameText: '',
-  targetedFolder: null,
-  focusName: false,
-};
-
-const SECTIONS = [
-  { id: 'files', icon: 'folder', title: () => t('Файлы') },
-  { id: 'recent', icon: 'clock', title: () => t('Недавние') },
-  { id: 'favorites', icon: 'star', title: () => t('Избранное') },
-];
-
-function buildSidebarFrame() {
-  const side = $('sidebar');
-  side.replaceChildren(
-    h('div', { class: 'side-top' },
-      h('div', { class: 'filter' },
-        icon('search', 14),
-        h('input', {
-          id: 'filter-input', type: 'text', placeholder: t('Поиск файлов'), spellcheck: false,
-          oninput: (e) => { SidebarUI.query = e.target.value; renderSidebarList(); renderFilterClear(); },
-        }),
-        h('button', { id: 'filter-clear', class: 'plain', hidden: true, onclick: () => {
-          SidebarUI.query = ''; $('filter-input').value = ''; renderSidebarList(); renderFilterClear();
-        } }, icon('xCircle', 14))),
-      h('button', { class: 'plain sq', id: 'side-add', title: t('Создать или открыть'), onclick: (e) => openCreateMenu(e.currentTarget) }, icon('plus', 17))),
-    h('div', { class: 'side-seg', id: 'side-seg' }),
-    h('div', { id: 'side-list', class: 'side-list' }),
-    h('div', { id: 'tag-panel', class: 'tag-panel' }),
-  );
-  const list = $('side-list');
-  list.addEventListener('dragover', (e) => {
-    if (App.ui.sidebarSection === 'files' && e.dataTransfer.types.includes('application/x-grizzly-file')) e.preventDefault();
-  });
-  list.addEventListener('drop', (e) => {
-    const id = e.dataTransfer.getData('application/x-grizzly-file');
-    if (id && App.ui.sidebarSection === 'files' && !e.defaultPrevented) { e.preventDefault(); dropFile(id, null); }
-  });
-}
-
-function renderFilterClear() { $('filter-clear').hidden = !SidebarUI.query; }
-
-/** The "+" menu: everything that creates or opens (it replaced a row of icon buttons). */
-function openCreateMenu(anchor) {
-  Menus.below(anchor, [
-    { label: t('Новый файл'), action: () => runCommand('newFile') },
-    { label: t('Открыть файл или папку…'), action: () => openFiles() },
-    { separator: true },
-    { label: t('Новая папка'), action: () => { App.ui.sidebarSection = 'files'; SidebarUI.pendingMove = null; App.render(['sidebar']); beginNaming(); } },
-    { label: t('Сохранить как… (Ctrl+Shift+S)'), disabled: App.documents.length === 0, action: () => runCommand('saveAs') },
-  ]);
-}
-
-function renderSidebar() {
-  const seg = $('side-seg');
-  seg.replaceChildren(...SECTIONS.map((s) => h('button', {
-    class: App.ui.sidebarSection === s.id ? 'on' : '', title: s.title(),
-    onclick: () => { App.ui.sidebarSection = s.id; SidebarUI.tags = []; cancelNaming(); App.render(['sidebar']); },
-  }, s.title())));
-  renderSidebarList();
-  renderTagPanel();
-}
-
-// ---- Tags ----------------------------------------------------------------------
-
-/** A small text question as an in-app dialog (Electron has no prompt()). Resolves to the text, or null when cancelled. */
-function askText(title, initial, confirmLabel) {
-  return new Promise((resolve) => {
-    const root = $('overlay-root');
-    const done = (value) => { back.remove(); resolve(value); };
-    const input = h('input', {
-      class: 'text-input', type: 'text', value: initial || '', spellcheck: false,
-      onkeydown: (e) => {
-        if (e.key === 'Enter') done(input.value.trim() || null);
-        else if (e.key === 'Escape') { e.stopPropagation(); done(null); }
-      },
-    });
-    const back = h('div', { class: 'modal-back modal-ask', onmousedown: (e) => { if (e.target === e.currentTarget) done(null); } },
-      h('div', { class: 'dialog small' },
-        h('div', { class: 'dialog-title' }, title),
-        h('div', { class: 'dialog-body' }, input),
-        h('div', { class: 'dialog-actions' },
-          h('button', { class: 'btn', onclick: () => done(null) }, t('Отмена')),
-          h('button', { class: 'btn primary', onclick: () => done(input.value.trim() || null) }, confirmLabel))));
-    root.append(back);
-    input.focus();
-    input.select();
-  });
-}
-
-const isSelectedTag = (tag) => SidebarUI.tags.some((x) => Library.sameTag(x, tag));
-
-function toggleTagSelection(tag) {
-  SidebarUI.tags = isSelectedTag(tag) ? SidebarUI.tags.filter((x) => !Library.sameTag(x, tag)) : [...SidebarUI.tags, tag];
-  App.render(['sidebar']);
-}
-
-/** A click on a #tag inside a document: the sidebar lists the files with that tag. */
-function showTag(tag) {
-  SidebarUI.tags = [tag];
-  App.ui.sidebarSection = 'files';
-  App.ui.sidebarVisible = true;
-  applySidebarVisibility();
-  App.render(['sidebar']);
-}
-
-/** A yes / no question as an in-app dialog. Resolves to true when confirmed. */
-function askConfirm(title, body, confirmLabel) {
-  return new Promise((resolve) => {
-    const done = (v) => { back.remove(); resolve(v); };
-    const back = h('div', { class: 'modal-back modal-ask', onmousedown: (e) => { if (e.target === e.currentTarget) done(false); } },
-      h('div', { class: 'dialog small' },
-        h('div', { class: 'dialog-title' }, title),
-        h('div', { class: 'dialog-body' }, body),
-        h('div', { class: 'dialog-actions btn-row' },
-          h('button', { class: 'btn', onclick: () => done(false) }, t('Отмена')),
-          h('button', { class: 'btn primary', onclick: () => done(true) }, confirmLabel))));
-    $('overlay-root').append(back);
-  });
-}
-
-/** A multi-choice in-app dialog. Each button is { label, value, primary? }. Resolves to value or null on backdrop click. */
-function askChoice(title, body, buttons) {
-  return new Promise((resolve) => {
-    const done = (v) => { back.remove(); resolve(v); };
-    const back = h('div', { class: 'modal-back modal-ask', onmousedown: (e) => { if (e.target === e.currentTarget) done(null); } },
-      h('div', { class: 'dialog small' },
-        h('div', { class: 'dialog-title' }, title),
-        h('div', { class: 'dialog-body' }, body),
-        h('div', { class: 'dialog-actions btn-row' },
-          ...buttons.map((b) => h('button', { class: b.primary ? 'btn primary' : 'btn', onclick: () => done(b.value) }, b.label)))));
-    $('overlay-root').append(back);
-  });
-}
-
-async function newTag(forFile) {
-  const name = await askText(t('Новый тег'), '', t('Создать'));
-  const tag = name && Library.createTag(name);
-  if (!tag) return;
-  if (forFile && !Library.hasTag(forFile, tag)) Library.toggleTag(forFile, tag);
-  else if (!forFile) { SidebarUI.tags = [tag]; App.render(['sidebar']); }
-  notify(t('Тег создан: #%@', tag), 'tag');
-}
-
-/** Rewrites `#old` in the text of the files that use it (RTF is left out). Returns the names that could not be changed. */
-async function rewriteTag(old, next) {
-  const skipped = [];
-  for (const file of Library.data.files.filter((f) => f.inlineTags.some((x) => Library.sameTag(x, old)) && fileTypeOf(f.path) !== 'rtf')) {
-    const doc = App.documents.find((d) => d.libraryID === file.id);
-    if (doc && App.isDirty(doc)) { skipped.push(file.name); continue; }
-    const loaded = await window.api.readFile(file.path);
-    if (!loaded.ok) { skipped.push(file.name); continue; }
-    const updated = Library.replaceTag(old, next, loaded.text);
-    if (updated === loaded.text) continue;
-    const res = await window.api.writeFile(file.path, updated, loaded.encoding);
-    if (!res.ok) { skipped.push(file.name); continue; }
-    if (doc) await App.reload(doc.id); else Library.setInlineTags(file.id, Library.extractTags(updated));
-  }
-  if (skipped.length) App.fail(t('Не удалось изменить файлы: %@. Сохраните или отмените правки в них и повторите.', skipped.join(', ')));
-}
-
-const filesWithTagText = (tag) => Library.data.files.filter((f) => f.inlineTags.some((x) => Library.sameTag(x, tag)) && fileTypeOf(f.path) !== 'rtf').length;
-
-async function renameTag(tag) {
-  const name = await askText(t('Переименовать тег'), tag, t('Переименовать'));
-  const next = name && Library.cleanTag(name);
-  if (!next || next === tag) return;
-  const n = filesWithTagText(tag);
-  if (n && !(await askConfirm(t('Переименовать #%@ в #%@?', tag, next), t('Тег записан в тексте файлов (%lld). Он будет изменён и там.', n), t('Переименовать')))) return;
-  await rewriteTag(tag, next);
-  Library.renameTag(tag, next);
-  SidebarUI.tags = SidebarUI.tags.map((x) => (Library.sameTag(x, tag) ? next : x));
-  App.render(['sidebar']);
-  notify(t('Тег переименован: #%@', next), 'tag');
-}
-
-async function deleteTag(tag) {
-  const n = filesWithTagText(tag);
-  if (!(await askConfirm(t('Удалить тег #%@?', tag),
-    n ? t('Тег будет убран из списка и из текста файлов (%lld).', n) : t('Тег будет убран из списка и у всех файлов.'), t('Удалить тег')))) return;
-  await rewriteTag(tag, null);
-  Library.deleteTag(tag);
-  SidebarUI.tags = SidebarUI.tags.filter((x) => !Library.sameTag(x, tag));
-  App.render(['sidebar']);
-  notify(t('Тег удалён: #%@', tag), 'tag');
-}
-
-/** Bottom of the sidebar, like the tag browser in Apple Notes: "All Tags" plus a chip per tag; several selected tags
- *  show the files that carry all of them. Tags are the #words written in the files. */
-function renderTagPanel() {
-  const panel = $('tag-panel');
-  if (!panel) return;
-  const tags = Library.allTags;
-  const chip = (label, on, count, onclick, tag) => h('button', {
-    class: 'chip' + (on ? ' on' : ''), onclick,
-    oncontextmenu: tag ? (e) => Menus.at(e, [
-      { label: t('Переименовать…'), action: () => renameTag(tag) },
-      { label: t('Удалить тег'), danger: true, action: () => deleteTag(tag) },
-    ]) : null,
-  }, h('span', { class: 'ellipsis' }, label), count == null ? null : h('span', { class: 'chip-count' }, count));
-  panel.replaceChildren(
-    h('div', { class: 'tag-head' }, icon('tag', 13), h('span', { class: 'grow' }, t('Теги')),
-      h('button', { class: 'plain tag-add', title: t('Новый тег'), onclick: () => newTag(null) }, icon('plus', 14))),
-    tags.length
-      ? h('div', { class: 'chips' },
-        chip(t('Все теги'), !SidebarUI.tags.length, null, () => { SidebarUI.tags = []; App.render(['sidebar']); }, null),
-        tags.map((tag) => chip('#' + tag, isSelectedTag(tag), Library.filesWithTag(tag).length, () => toggleTagSelection(tag), tag)))
-      : h('div', { class: 'small muted' }, t('Напишите #тег в тексте файла, и он появится здесь. Или создайте тег кнопкой +.')));
-}
-
-/** By the beginning of the name or of any word in it; "#word" searches the tags the same way. */
-function matchesQuery(file) {
-  const q = SidebarUI.query.trim();
-  if (!q) return true;
-  if (q.startsWith('#')) {
-    const tag = Library.cleanTag(q);
-    return tag ? file.tags.some((x) => Searcher.nameMatches(x, tag)) : file.tags.length > 0;
-  }
-  return Searcher.nameMatches(file.name, q);
-}
-const filtered = (files) => files.filter(matchesQuery);
-
-function renderSidebarList() {
-  const list = $('side-list');
-  const scroll = list.scrollTop;
-  const section = App.ui.sidebarSection;
-  const frag = document.createDocumentFragment();
-
-  if (SidebarUI.tags.length) {
-    // All files that carry every selected tag, wherever they live in the library.
-    const files = Library.filesWithAllTags(SidebarUI.tags);
-    frag.append(h('div', { class: 'sec-head' }, h('span', { class: 'ellipsis' }, t('Теги: %@', SidebarUI.tags.map((x) => '#' + x).join(' '))),
-      h('button', { class: 'plain link', onclick: () => { SidebarUI.tags = []; App.render(['sidebar']); } }, t('Сбросить'))));
-    filtered(files).forEach((f) => frag.append(fileRow(f)));
-    if (!files.length) frag.append(hint('tag', t('Нет файлов со всеми выбранными тегами.')));
-  } else if (section === 'files') {
-    const head = h('div', { class: 'sec-head' }, h('span', null, t('Файлы')),
-      Library.data.files.length || Library.data.folders.length
-        ? h('button', { class: 'plain link', title: t('Убрать из боковой панели все файлы и папки'), onclick: () => App.clearLibrary() }, t('Очистить'))
-        : h('span'));
-    frag.append(head);
-    if (SidebarUI.isNaming) frag.append(nameField());
-    // A folder stays when its name matches (then all its files show) or when some file inside matches.
-    const folders = SidebarUI.query
-      ? Library.folders.filter((f) => Searcher.nameMatches(f.name, SidebarUI.query) || filtered(Library.filesIn(f.id)).length)
-      : Library.folders;
-    folders.forEach((f) => frag.append(folderRow(f)));
-    filtered(Library.filesIn(null)).forEach((f) => frag.append(fileRow(f)));
-    if (!Library.folders.length && !Library.filesIn(null).length && !SidebarUI.isNaming) {
-      frag.append(hint('docPlus', t('Откройте файл (⌘O) или перетащите его в окно.')));
-    }
-  } else if (section === 'recent') {
-    const items = Library.recents.filter((e) => Searcher.nameMatches(e.name, SidebarUI.query));
-    if (items.length) {
-      frag.append(h('div', { class: 'sec-head' }, h('span', null, t('Недавно открытые')),
-        h('button', { class: 'plain link', onclick: () => Library.clearRecents() }, t('Очистить'))));
-      items.forEach((e) => frag.append(historyRow(e)));
-    }
-    if (!Library.recents.length) frag.append(hint('clock', t('Здесь появятся файлы, которые вы открывали.')));
-  } else {
-    const items = filtered(Library.favorites);
-    if (items.length) {
-      frag.append(h('div', { class: 'sec-head' }, h('span', null, t('Избранное'))));
-      items.forEach((f) => frag.append(fileRow(f)));
-    }
-    if (!Library.favorites.length) frag.append(hint('star', t('Добавьте файл в избранное через контекстное меню.')));
-  }
-
-  list.replaceChildren(frag);
-  list.scrollTop = scroll;
-  if (SidebarUI.focusName) {
-    SidebarUI.focusName = false;
-    const input = list.querySelector('input.inline-name');
-    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
-  }
-}
-
-const hint = (iconName, text) => h('div', { class: 'hint' }, icon(iconName, 26), h('div', null, text));
-
-function nameField() {
-  return h('div', { class: 'name-field' },
-    h('div', { class: 'name-row' }, icon('folder', 15),
-      h('input', {
-        class: 'inline-name', type: 'text', value: SidebarUI.newName, placeholder: t('Название папки'), spellcheck: false,
-        oninput: (e) => { SidebarUI.newName = e.target.value; },
-        onkeydown: (e) => {
-          if (e.key === 'Enter') commitNew();
-          else if (e.key === 'Escape') { SidebarUI.newName = ''; cancelNaming(); App.render(['sidebar']); }
-        },
-        onblur: () => { if (SidebarUI.isNaming && !SidebarUI.nameError) commitNew(); },
-      })),
-    SidebarUI.nameError ? h('div', { class: 'name-error' }, SidebarUI.nameError) : null);
-}
-
-function beginNaming() {
-  SidebarUI.newName = '';
-  SidebarUI.nameError = null;
-  SidebarUI.isNaming = true;
-  SidebarUI.focusName = true;
-  App.ui.sidebarSection = 'files';
-  App.render(['sidebar']);
-}
-
-function cancelNaming() {
-  SidebarUI.isNaming = false;
-  SidebarUI.newName = '';
-  SidebarUI.nameError = null;
-  SidebarUI.pendingMove = null;
-}
-
-function commitNew() {
-  if (!SidebarUI.isNaming) return;
-  const name = SidebarUI.newName.trim();
-  if (!name) { cancelNaming(); App.render(['sidebar']); return; }
-  if (Library.folderExists(name)) {
-    SidebarUI.nameError = t('Папка с таким именем уже есть.');
-    SidebarUI.focusName = true;
-    App.render(['sidebar']);
-    return;
-  }
-  const folder = Library.createFolder(name);
-  if (SidebarUI.pendingMove) Library.move(SidebarUI.pendingMove, folder.id);
-  cancelNaming();
-  App.render(['sidebar']);
-}
-
-function commitRename(folder) {
-  const name = SidebarUI.renameText.trim();
-  if (name && name !== folder.name && !Library.folderExists(name)) Library.renameFolder(folder.id, name);
-  SidebarUI.renamingID = null;
-  App.render(['sidebar']);
-}
-
-function dropFile(fileID, folderID) {
-  if (Library.file(fileID)) Library.move(fileID, folderID);
-}
-
-function folderRow(folder) {
-  const all = Library.filesIn(folder.id);
-  const files = SidebarUI.query && Searcher.nameMatches(folder.name, SidebarUI.query) ? all : filtered(all);
-  const wrap = h('div', { class: 'folder' });
-  const expanded = folder.isExpanded;
-
-  let head;
-  if (SidebarUI.renamingID === folder.id) {
-    head = h('div', { class: 'folder-head' }, icon(expanded ? 'down' : 'right', 12), icon('folder', 15),
-      h('input', {
-        class: 'inline-name', type: 'text', value: SidebarUI.renameText, spellcheck: false,
-        oninput: (e) => { SidebarUI.renameText = e.target.value; },
-        onkeydown: (e) => {
-          if (e.key === 'Enter') commitRename(folder);
-          else if (e.key === 'Escape') { SidebarUI.renamingID = null; App.render(['sidebar']); }
-        },
-        onblur: () => { if (SidebarUI.renamingID === folder.id) commitRename(folder); },
-      }));
-    SidebarUI.focusName = true;
-  } else {
-    head = h('div', {
-      class: 'folder-head' + (SidebarUI.targetedFolder === folder.id ? ' targeted' : ''),
-      onclick: () => Library.setExpanded(folder.id, !folder.isExpanded),
-      oncontextmenu: (e) => Menus.at(e, [
-        { label: t('Переименовать'), action: () => { SidebarUI.renameText = folder.name; SidebarUI.renamingID = folder.id; App.render(['sidebar']); } },
-        ...(folder.sourcePath ? [
-          { label: t('Показать в проводнике'), action: () => window.api.reveal(folder.sourcePath) },
-          { label: t('Обновить из папки'), action: () => App.importFolder(folder.sourcePath, folder.id) },
-        ] : []),
-        { label: t('Удалить папку'), danger: true, action: () => Library.deleteFolder(folder.id) },
-      ]),
-      ondragover: (e) => {
-        if (!e.dataTransfer.types.includes('application/x-grizzly-file')) return;
-        e.preventDefault();
-        e.currentTarget.classList.add('targeted');
-      },
-      ondragleave: (e) => e.currentTarget.classList.remove('targeted'),
-      ondrop: (e) => {
-        const id = e.dataTransfer.getData('application/x-grizzly-file');
-        if (!id) return;
-        e.preventDefault();
-        e.stopPropagation();
-        dropFile(id, folder.id);
-      },
-    }, icon(expanded ? 'down' : 'right', 12), icon('folder', 15),
-    h('span', { class: 'grow ellipsis' }, folder.name), h('span', { class: 'count' }, files.length));
-  }
-  wrap.append(head);
-  if (expanded) {
-    const body = h('div', { class: 'folder-body' }, files.map((f) => fileRow(f)));
-    if (!files.length && !SidebarUI.query) body.append(h('div', { class: 'muted small pad' }, t('Пусто. Перетащите сюда файл.')));
-    wrap.append(body);
-  }
-  return wrap;
-}
-
-function fileRow(file, showsDate = false) {
-  const missing = Library.isMissing(file.id);
-  return h('div', {
-    class: 'file' + (App.selectedFileID === file.id ? ' selected' : '') + (missing ? ' missing' : ''),
-    draggable: true,
-    title: file.path,
-    ondragstart: (e) => {
-      e.dataTransfer.setData('application/x-grizzly-file', file.id);
-      e.dataTransfer.effectAllowed = 'move';
-    },
-    onclick: (e) => {
-      App.selectedFileID = file.id;
-      App.openLibraryFile(file.id, e.altKey);
-      document.querySelectorAll('.file.selected').forEach((n) => n.classList.remove('selected'));
-      e.currentTarget.classList.add('selected');
-    },
-    oncontextmenu: (e) => Menus.at(e, fileMenu(file)),
-  },
-  missing ? icon('warning', 15) : typeIcon(file.type, 15),
-  h('span', { class: 'grow ellipsis' }, file.name),
-  showsDate && file.lastOpened ? h('span', { class: 'small muted' }, relativeTime(file.lastOpened)) : null,
-  file.isFavorite ? h('span', { class: 'fav' }, icon('star', 12, true)) : null);
-}
-
-function historyRow(entry) {
-  const known = Library.fileByPath(entry.path);
-  const missing = !!known && Library.isMissing(known.id);
-  return h('div', {
-    class: 'file' + (missing ? ' missing' : ''),
-    title: entry.path,
-    onclick: (e) => App.openHistory(entry, e.altKey),
-    oncontextmenu: (e) => Menus.at(e, [
-      { label: t('Открыть'), action: () => App.openHistory(entry) },
-      { label: t('Открыть справа'), action: () => App.openHistory(entry, true) },
-      { label: t('Показать в проводнике'), action: () => window.api.reveal(entry.path) },
-      { separator: true },
-      { label: t('Убрать из истории'), danger: true, action: () => Library.removeFromHistory(entry.path) },
-    ]),
-  },
-  missing ? icon('warning', 15) : typeIcon(fileTypeOf(entry.path), 15),
-  h('span', { class: 'grow ellipsis' }, entry.name),
-  h('span', { class: 'small muted' }, relativeTime(entry.date)));
-}
-
-function fileMenu(file) {
-  return [
-    { label: t('Открыть'), action: () => App.openLibraryFile(file.id) },
-    { label: t('Открыть справа'), action: () => App.openLibraryFile(file.id, true) },
-    { label: t('Быстрый просмотр'), action: () => quickLook(file.id) },
-    { label: file.isFavorite ? t('Убрать из избранного') : t('Добавить в избранное'), action: () => { Library.toggleFavorite(file.id); notify(file.isFavorite ? t('Убрано из избранного.') : t('Добавлено в избранное.'), 'star'); } },
-    {
-      label: t('Теги'),
-      submenu: [
-        ...Library.allTags.map((tag) => ({ label: (Library.hasTag(file.id, tag) ? '✓ ' : '    ') + '#' + tag, action: () => { notify(Library.hasTag(file.id, tag) ? t('Тег #%@ убран.', tag) : t('Тег #%@ добавлен.', tag), 'tag'); Library.toggleTag(file.id, tag); } })),
-        ...(Library.allTags.length ? [{ separator: true }] : []),
-        { label: t('Новый тег…'), action: () => newTag(file.id) },
-      ],
-    },
-    {
-      label: t('Переместить в…'),
-      submenu: [
-        ...Library.folders.map((f) => ({ label: f.name, disabled: file.folderID === f.id, action: () => Library.move(file.id, f.id) })),
-        ...(file.folderID ? [{ separator: true }, { label: t('Вне папки'), action: () => Library.move(file.id, null) }] : []),
-        { separator: true },
-        { label: t('Новая папка…'), action: () => { SidebarUI.pendingMove = file.id; beginNaming(); } },
-      ],
-    },
-    { separator: true },
-    { label: t('Показать в проводнике'), action: () => window.api.reveal(file.path) },
-    { label: t('Убрать из библиотеки'), danger: true, action: () => App.removeFromLibrary(file.id) },
-  ];
-}
-
-function applySidebarVisibility() {
-  document.body.classList.toggle('no-sidebar', !App.ui.sidebarVisible);
-}
-
-function initResizer() {
-  const saved = Number(localStorage.getItem('grizzly.sidebarW') || localStorage.getItem('mdreader.sidebarW'));
-  setSidebarWidth(saved >= 190 && saved <= 420 ? saved : 240);
-  const bar = $('resizer');
-  bar.addEventListener('pointerdown', (e) => {
-    bar.setPointerCapture(e.pointerId);
-    const move = (ev) => setSidebarWidth(Math.min(420, Math.max(190, ev.clientX)));
-    const up = () => {
-      bar.removeEventListener('pointermove', move);
-      bar.removeEventListener('pointerup', up);
-      try { localStorage.setItem('grizzly.sidebarW', String(parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w'), 10))); } catch { /* ignore */ }
-    };
-    bar.addEventListener('pointermove', move);
-    bar.addEventListener('pointerup', up);
-  });
-}
-
-function setSidebarWidth(px) { document.documentElement.style.setProperty('--sidebar-w', px + 'px'); }
 
 // ---- Main area: tabs, find bar, panes -------------------------------------
 
@@ -1073,26 +355,70 @@ function highlightFor(pane) {
   return { query: App.findQuery, current: isTarget ? App.currentMatch : null };
 }
 
-const FIRST_CHUNK = 2500;
-const CHUNK = 1500;
+const VIRTUAL_THRESHOLD = 2000;
+const VIRTUAL_OVERSCAN = 40;
 
-/** Appends rows to `parent`: the first batch at once, the rest in the background. */
-function fillRows(parent, scroller, total, makeRow, upTo) {
-  let next = 0;
-  const batch = (limit) => {
+/** Renders rows into `parent`. Small files render directly; large files (> 2000 rows) use windowed
+ *  virtual scrolling so huge logs and CSVs stay under ~200 DOM nodes. */
+function fillRows(parent, scroller, total, makeRow, upTo, estRowHeight = 22) {
+  if (total <= VIRTUAL_THRESHOLD) {
     const frag = document.createDocumentFragment();
-    for (; next < Math.min(total, limit); next++) frag.append(makeRow(next));
+    for (let i = 0; i < total; i++) frag.append(makeRow(i));
     parent.append(frag);
+    return;
+  }
+
+  const topSpacer = h('div', { class: 'v-spacer' });
+  const body = h('div', { class: 'v-body' });
+  const bottomSpacer = h('div', { class: 'v-spacer' });
+  parent.append(topSpacer, body, bottomSpacer);
+
+  let rowHeight = estRowHeight;
+  let lastStart = -1;
+  let lastEnd = -1;
+  let raf = 0;
+
+  const paint = (forceStart) => {
+    raf = 0;
+    if (!scroller.isConnected) return;
+    const viewH = scroller.clientHeight || 600;
+    const scrollTop = forceStart != null ? forceStart * rowHeight : scroller.scrollTop;
+    const visible = Math.ceil(viewH / rowHeight);
+    const start = Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_OVERSCAN);
+    const end = Math.min(total, start + visible + VIRTUAL_OVERSCAN * 2);
+    if (start === lastStart && end === lastEnd) return;
+    lastStart = start;
+    lastEnd = end;
+
+    topSpacer.style.height = start * rowHeight + 'px';
+    bottomSpacer.style.height = Math.max(0, total - end) * rowHeight + 'px';
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < end; i++) frag.append(makeRow(i));
+    body.replaceChildren(frag);
+
+    if (body.firstElementChild) {
+      const measured = body.firstElementChild.getBoundingClientRect().height;
+      if (measured > 8 && Math.abs(measured - rowHeight) > 1) {
+        rowHeight = measured;
+        topSpacer.style.height = start * rowHeight + 'px';
+        bottomSpacer.style.height = Math.max(0, total - end) * rowHeight + 'px';
+      }
+    }
   };
-  batch(Math.max(FIRST_CHUNK, upTo + 1));
-  const wanted = scrollMemory.get(scroller.dataset.key);
-  const more = () => {
-    if (next >= total || !scroller.isConnected) return;
-    batch(next + CHUNK);
-    if (wanted != null && scroller.scrollTop < wanted) scroller.scrollTop = wanted;
-    setTimeout(more, 0);
-  };
-  if (next < total) setTimeout(more, 0);
+
+  scroller.addEventListener('scroll', () => {
+    if (!raf) raf = requestAnimationFrame(() => paint());
+  }, { passive: true });
+
+  const initialRow = upTo > 0 ? Math.max(0, upTo - 10) : 0;
+  paint(initialRow);
+  if (upTo > 0) {
+    setTimeout(() => {
+      if (!scroller.isConnected) return;
+      scroller.scrollTop = Math.max(0, upTo * rowHeight - (scroller.clientHeight || 600) / 2);
+      paint();
+    }, 0);
+  }
 }
 
 function buildContent(doc, pane, target) {
@@ -1109,7 +435,7 @@ function buildContent(doc, pane, target) {
   } else if (doc.csv) {
     scroller.append(csvView(doc, scroller, size - 1, hl, unitHint));
   } else if (doc.type === 'markdown') {
-    scroller.append(h('div', { class: 'reading' }, markdownView(doc.blocks, size, hl)));
+    scroller.append(h('div', { class: 'reading' }, markdownView(doc.blocks, size, hl, doc)));
   } else {
     const wrap = h('div', { class: 'reading plain-text' });
     const mono = Syntax.hasHighlighting(doc.type);
@@ -1124,7 +450,7 @@ function buildContent(doc, pane, target) {
       Searcher.paint(row, hl, i, 0);
       if (PROSE.includes(doc.type)) paintTags(row);
       return row;
-    }, unitHint);
+    }, unitHint, Math.round(size * 1.55));
   }
   return scroller;
 }
@@ -1315,7 +641,46 @@ function editorView(doc, pane, size) {
     setTimeout(() => { if (area.isConnected) area.focus(); }, 0);
   }
   paintBack();
-  return h('div', { class: 'editor' }, bar, h('div', { class: 'editor-wrap' }, back, area, suggest));
+  let formatBar = null;
+  if (doc.type === 'markdown') {
+    const applyWrap = (before, after, placeholder) => {
+      area.focus();
+      const s = area.selectionStart;
+      const e = area.selectionEnd;
+      const sel = area.value.slice(s, e) || placeholder;
+      const next = area.value.slice(0, s) + before + sel + after + area.value.slice(e);
+      area.value = next;
+      area.setSelectionRange(s + before.length, s + before.length + sel.length);
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const applyLinePrefix = (prefix) => {
+      area.focus();
+      const s = area.selectionStart;
+      const lineStart = area.value.lastIndexOf('\n', s - 1) + 1;
+      area.value = area.value.slice(0, lineStart) + prefix + area.value.slice(lineStart);
+      area.setSelectionRange(s + prefix.length, s + prefix.length);
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const fbtn = (label, title, action) => h('button', {
+      class: 'fmt-btn', title, onmousedown: (e) => e.preventDefault(), onclick: action,
+    }, label);
+    formatBar = h('div', { class: 'format-bar' },
+      fbtn('H1', t('Заголовок'), () => applyLinePrefix('# ')),
+      fbtn('H2', t('Подзаголовок'), () => applyLinePrefix('## ')),
+      h('span', { class: 'fmt-sep' }),
+      fbtn(h('strong', null, 'B'), t('Жирный'), () => applyWrap('**', '**', t('текст'))),
+      fbtn(h('em', null, 'I'), t('Курсив'), () => applyWrap('*', '*', t('текст'))),
+      fbtn(h('s', null, 'S'), t('Зачёркнутый'), () => applyWrap('~~', '~~', t('текст'))),
+      fbtn('<>', t('Моноширинный'), () => applyWrap('`', '`', 'code')),
+      h('span', { class: 'fmt-sep' }),
+      fbtn('•', t('Список'), () => applyLinePrefix('- ')),
+      fbtn('☐', t('Список задач'), () => applyLinePrefix('- [ ] ')),
+      fbtn('❝', t('Цитата'), () => applyLinePrefix('> ')),
+      h('span', { class: 'fmt-sep' }),
+      fbtn('[[ ]]', t('Ссылка на заметку'), () => applyWrap('[[', ']]', t('Заметка'))),
+      fbtn('⊞', t('Таблица'), () => applyWrap('\n| Col 1 | Col 2 |\n| --- | --- |\n| ', ' |  |\n', 'A')));
+  }
+  return h('div', { class: 'editor' }, bar, formatBar, h('div', { class: 'editor-wrap' }, back, area, suggest));
 }
 
 function sourceView(doc, scroller, size, hl, upTo) {
@@ -1352,7 +717,7 @@ function csvView(doc, scroller, size, hl, upTo) {
   const box = h('div', { class: 'csv' });
   box.style.fontSize = size + 'px';
   const q = hl ? hl.query : '';
-  fillRows(box, scroller, table.rows.length, (index) => {
+  const makeRow = (index) => {
     const row = table.rows[index];
     const hits = q ? Searcher.ranges(q, row.line).map((r) => r[1]) : [];
     const el = h('div', { class: 'csv-row' + (index === 0 ? ' head' : index % 2 === 0 ? ' alt' : ''), dataset: { unit: index } });
@@ -1365,11 +730,17 @@ function csvView(doc, scroller, size, hl, upTo) {
       el.append(cell);
     });
     return el;
-  }, upTo);
+  };
+  if (table.rows.length > 0) {
+    box.append(makeRow(0));
+    const body = h('div', { class: 'csv-body' });
+    box.append(body);
+    fillRows(body, scroller, Math.max(0, table.rows.length - 1), (i) => makeRow(i + 1), Math.max(0, upTo - 1), Math.round(size * 1.9));
+  }
   return box;
 }
 
-function markdownView(blocks, size, hl) {
+function markdownView(blocks, size, hl, doc) {
   const box = h('div', { class: 'md' });
   box.style.fontSize = size + 'px';
   box.style.setProperty('--gap', size * 0.9 + 'px');
@@ -1383,10 +754,29 @@ function markdownView(blocks, size, hl) {
     return parent;
   };
 
+  box.addEventListener('click', (e) => {
+    const wl = e.target.closest('a.wikilink');
+    if (!wl) return;
+    e.preventDefault();
+    const target = Library.resolveWikilink(wl.dataset.wikilink);
+    if (target) App.openFile(target, e.altKey);
+    else notify(t('Файл не найден: «%@».', wl.dataset.wikilink), 'warning');
+  });
+
   blocks.forEach((block, unit) => {
     const offsets = Searcher.offsets(block, query);
     const wrap = h('div', { class: 'blk ' + block.type, dataset: { unit } });
     switch (block.type) {
+      case 'frontmatter': {
+        const card = h('div', { class: 'frontmatter-card' });
+        for (const { key, value } of block.fields) {
+          card.append(h('div', { class: 'fm-row' },
+            h('span', { class: 'fm-key' }, key),
+            h('span', { class: 'fm-val' }, value)));
+        }
+        wrap.append(card);
+        break;
+      }
       case 'heading': {
         const scale = [1.9, 1.55, 1.3, 1.15, 1.05, 1.0][block.level - 1];
         wrap.style.fontSize = size * scale + 'px';
@@ -1428,601 +818,17 @@ function markdownView(blocks, size, hl) {
     }
     box.append(wrap);
   });
-  return box;
-}
 
-// ---- Conflict with the disk ---------------------------------------------------
-
-function openMergeDialog(model) {
-  const close = () => back.remove();
-  const rows = h('div', { class: 'diff' });
-  const mark = { insert: '+ ', delete: '− ', equal: '  ' };
-  // The diff runs from my text to the disk copy: an "insert" is a line only the disk has.
-  const klass = { insert: 'only-disk', delete: 'only-mine', equal: '' };
-  const showAll = model.rows.length < 400;
-  for (const row of model.rows) {
-    if (row.op === 'equal' && !showAll) continue;
-    rows.append(h('div', { class: 'diff-row ' + klass[row.op] }, mark[row.op] + row.text));
-  }
-  const back = h('div', { class: 'modal-back modal-merge' },
-    h('div', { class: 'dialog merge' },
-      h('div', { class: 'dialog-title' }, t('Файл «%@» изменён на диске', model.name)),
-      h('div', { class: 'muted small' }, t('Красным — строки, которые есть только на диске; зелёным — только в вашем тексте.')),
-      rows,
-      model.merged.conflicts ? h('div', { class: 'warn small' }, t('При объединении будет конфликтов: %d. Они отмечаются как <<<<<<< / ======= / >>>>>>>.', model.merged.conflicts)) : null,
-      h('div', { class: 'dialog-actions btn-row' },
-        h('button', { class: 'btn', onclick: () => { close(); App.reload(model.id); } }, t('Взять с диска')),
-        h('button', { class: 'btn', onclick: () => { close(); App.ignoreChange(model.id); } }, t('Оставить мой текст')),
-        h('span', { class: 'grow' }),
-        h('button', { class: 'btn', onclick: close }, t('Отмена')),
-        h('button', { class: 'btn primary', onclick: () => { close(); App.applyMerge(model); } }, t('Объединить')))));
-  $('overlay-root').append(back);
-}
-
-// ---- Export ------------------------------------------------------------------
-
-const EXPORT_CSS = `body{font:15px/1.55 "Segoe UI",system-ui,sans-serif;margin:28px 36px;color:#1b1b1f;background:#fff}
-h1,h2,h3,h4,h5,h6{line-height:1.25}pre,code{font:13px/1.5 Consolas,monospace}
-pre{background:#f1f1f3;padding:12px 14px;border-radius:8px;white-space:pre-wrap;word-break:break-word}code{background:#ececf0;padding:1px 4px;border-radius:4px}pre code{background:none;padding:0}
-.md .blk{margin:.4em 0}.md .heading{font-weight:700}.md .li{display:flex;gap:.6em}.md .marker{min-width:1.4em;text-align:right}
-.md .quote{display:flex;gap:.8em;opacity:.85}.md .quote .bar{width:3px;background:#999;border-radius:2px}
-table{border-collapse:collapse;margin:.8em 0}th,td{border:1px solid #c9c9d0;padding:4px 10px;text-align:left;vertical-align:top}th{background:#ececf0}
-hr{border:0;border-top:1px solid #c9c9d0}.hashtag{color:#2563eb}`;
-
-const escapeHtml = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-/** Self-contained, light-themed HTML of a document: the page the PDF is printed from. */
-function buildExportHtml(doc, text) {
-  const lines = text.split('\n');
-  let body;
-  if (doc.type === 'markdown') {
-    const view = markdownView(MarkdownParser.parse(lines), 15, null);
-    view.querySelectorAll('a[data-url]').forEach((a) => {
-      const url = a.dataset.url;
-      if (/^(https?:|mailto:)/i.test(url)) a.setAttribute('href', url);
-      a.removeAttribute('data-url');
-    });
-    body = view.outerHTML;
-  } else if (doc.type === 'csv') {
-    const table = CSV.parse(lines, CSV.detectDelimiter(doc.path, lines));
-    body = '<table>' + table.rows.map((r, i) => '<tr>' + r.cells.map((c) => `<${i ? 'td' : 'th'}>${escapeHtml(c)}</${i ? 'td' : 'th'}>`).join('') + '</tr>').join('') + '</table>';
-  } else {
-    body = '<pre>' + escapeHtml(text) + '</pre>';
-  }
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(doc.name)}</title><style>${EXPORT_CSS}</style></head><body>${body}</body></html>`;
-}
-
-async function exportCurrent(kind) {
-  const doc = App.current;
-  if (!doc) return;
-  const result = await window.api.exportDocument(doc.name, kind, buildExportHtml(doc, App.textFor(doc)));
-  if (result.ok) notify(t('Экспортировано: %@', baseName(result.path)), 'download');
-  else if (result.code !== 'ECANCEL') App.fail(t('Не удалось сохранить «%@».', doc.name));
-}
-
-// ---- Command palette ---------------------------------------------------------
-
-/** Ctrl+Shift+P: one list for commands, open tabs, the headings of the open file and the files of the sidebar. */
-function openPalette() {
-  if (document.querySelector('.modal-palette')) return;
-  const doc = App.current;
-  const items = [];
-  const cmd = (title, run) => items.push({ title, detail: t('Команда'), run });
-  cmd(t('Новый файл…'), () => newFile());
-  cmd(t('Открыть…'), () => openFiles());
   if (doc) {
-    cmd(t('Сохранить'), () => App.save(doc.id));
-    cmd(t('Сохранить как…'), () => App.saveAs(doc.id));
-    cmd(t('Найти…'), () => App.showFind());
-    cmd(t('Найти и заменить…'), () => { App.isReplaceVisible = true; App.showFind(); });
-    cmd(t('Экспорт в HTML…'), () => exportCurrent('html'));
-    cmd(t('Экспорт в PDF…'), () => exportCurrent('pdf'));
-    cmd(t('Закрыть вкладку'), () => App.close(doc.id));
-    cmd(t('Режим чтения'), () => App.setMode('reading'));
-    cmd(t('Исходник'), () => App.setMode('source'));
-    cmd(t('Правка'), () => App.setMode('edit'));
-    cmd(t('Два файла рядом'), () => App.toggleSplit());
-    if (App.changedOnDisk.has(doc.id)) cmd(t('Сравнить с файлом на диске…'), () => App.compareWithDisk(doc.id));
-    for (const o of Outline.items(App.textFor(doc), doc.type)) {
-      items.push({ title: o.title, detail: t('Перейти · строка %d', o.line + 1), run: () => App.goToLine(o.line) });
+    const backlinks = Library.backlinksFor(doc);
+    if (backlinks.length) {
+      box.append(h('div', { class: 'backlinks' },
+        h('div', { class: 'backlinks-title' }, t('Обратные ссылки') + ` (${backlinks.length})`),
+        h('div', { class: 'backlinks-list' }, ...backlinks.map((f) => h('button', {
+          class: 'backlink-chip',
+          onclick: (e) => App.openFile(f, e.altKey),
+        }, typeIcon(fileTypeOf(f.path), 13), h('span', null, f.name))))));
     }
   }
-  cmd(t('Настройки…'), () => openSettings());
-  for (const d of App.documents) items.push({ title: d.name, detail: t('Открытая вкладка'), run: () => App.selectTab(d.id) });
-  for (const f of Library.data.files) items.push({ title: f.name, detail: f.path, run: () => App.open([f.path]) });
-
-  let selected = 0;
-  let shown = [];
-  const list = h('div', { class: 'pal-list' });
-  const close = () => back.remove();
-  const run = (item) => { close(); setTimeout(item.run, 0); };
-  const paint = () => {
-    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    shown = items.filter((it) => { const hay = (it.title + ' ' + it.detail).toLowerCase(); return words.every((w) => hay.includes(w)); }).slice(0, 14);
-    selected = Math.min(selected, Math.max(0, shown.length - 1));
-    list.replaceChildren(...shown.map((it, i) => h('div', { class: 'pal-item' + (i === selected ? ' on' : ''), onclick: () => run(it) },
-      h('span', { class: 'pal-title' }, it.title), h('span', { class: 'pal-detail muted' }, it.detail))));
-  };
-  const input = h('input', {
-    class: 'pal-input', type: 'text', spellcheck: false, placeholder: t('Команда, вкладка, заголовок или файл'),
-    oninput: () => { selected = 0; paint(); },
-    onkeydown: (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); close(); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); selected = Math.min(selected + 1, shown.length - 1); paint(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); selected = Math.max(selected - 1, 0); paint(); }
-      else if (e.key === 'Enter' && shown[selected]) { e.preventDefault(); run(shown[selected]); }
-    },
-  });
-  const back = h('div', { class: 'modal-back modal-palette', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'palette' }, input, list));
-  $('overlay-root').append(back);
-  paint();
-  input.focus();
-}
-
-// ---- Dialogs ----------------------------------------------------------------
-
-function renderErrorDialog() {
-  const root = $('overlay-root');
-  root.querySelectorAll('.modal-error').forEach((n) => n.remove());
-  if (!App.errorMessage) return;
-  const close = () => { App.errorMessage = null; renderErrorDialog(); };
-  root.append(h('div', { class: 'modal-back modal-error', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'dialog small' },
-      h('div', { class: 'dialog-title' }, t('Ошибка')),
-      h('div', { class: 'dialog-body' }, App.errorMessage),
-      h('div', { class: 'dialog-actions' }, h('button', { class: 'btn primary', autofocus: true, onclick: close }, 'OK')))));
-}
-
-// ---- Quick look: preview a file without opening it -----------------------------
-
-const PREVIEW_LIMIT = 200000;
-
-function closeQuickLook() { document.querySelectorAll('.modal-preview').forEach((n) => n.remove()); }
-
-async function quickLook(id) {
-  const file = Library.file(id);
-  if (!file) return;
-  closeQuickLook();
-  const res = await window.api.readFile(file.path);
-  if (!res.ok) { Library.setMissing(id, true); App.errorMessage = t('Не удалось открыть «%@».').replace('%@', file.name); renderErrorDialog(); return; }
-  const text = res.text.length > PREVIEW_LIMIT ? res.text.slice(0, PREVIEW_LIMIT) + '\n…' : res.text;
-  $('overlay-root').append(h('div', { class: 'modal-back modal-preview', onmousedown: (e) => { if (e.target === e.currentTarget) closeQuickLook(); } },
-    h('div', { class: 'dialog preview' },
-      h('div', { class: 'dialog-head' }, h('div', { class: 'dialog-title ellipsis' }, file.name),
-        h('button', { class: 'plain', onclick: closeQuickLook }, icon('x', 16))),
-      h('pre', { class: 'preview-body' }, text))));
-}
-
-let settingsRefresh = null;
-
-/** Switches the interface language on the fly: the main process rebuilds the menu, the renderer rebuilds its labels. */
-async function changeLanguage(choice) {
-  setLocale(await window.api.setLanguage(choice));
-  languagePref = choice;
-  document.title = 'Grizzly';
-  $('overlay-root').querySelector('.modal-settings')?.remove();
-  settingsRefresh = null;
-  buildSidebarFrame();
-  buildMainFrame();
-  applySidebarVisibility();
-  App.render(['all']);
-  openSettings();
-}
-
-const SETTINGS_PANES = [
-  ['appearance', 'Оформление', 'palette'],
-  ['text', 'Текст', 'type'],
-  ['syntax', 'Подсветка синтаксиса', 'code'],
-  ['files', 'Файлы', 'doc'],
-  ['language', 'Язык', 'globe'],
-  ['updates', 'Обновления', 'refresh'],
-];
-let settingsPane = 'appearance';
-
-const PROGRAMMING_TYPES = ['python', 'swift', 'cpp', 'csharp', 'javascript', 'typescript', 'css', 'php'];
-const MARKUP_TYPES = ['json', 'yaml', 'config', 'xml', 'html', 'tex', 'log'];
-
-function openSettings() {
-  const root = $('overlay-root');
-  if (root.querySelector('.modal-settings')) return;
-  const P = Prefs.values;
-
-  const close = () => {
-    root.querySelector('.modal-settings')?.remove();
-    settingsRefresh = null;
-  };
-
-  const card = (title, ...kids) => h('div', { class: 'card' }, h('div', { class: 'card-title' }, t(title)), ...kids);
-  const row = (label, ...kids) => h('div', { class: 'srow' }, h('div', { class: 'slabel' }, t(label)), ...kids);
-
-  const appearance = h('div', { class: 'seg wide' });
-  const language = h('div', { class: 'seg wide' });
-  const tiles = h('div', { class: 'tiles' });
-  const sizeLabel = h('span', { class: 'val' });
-  const spacingLabel = h('span', { class: 'val' });
-  const previews = [h('div', { class: 'preview' }), h('div', { class: 'preview' })];
-  const nav = h('div', { class: 'snav' });
-  const body = h('div', { class: 'dialog-scroll' });
-
-  const paintAppearance = () => appearance.replaceChildren(...[['system', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([id, label]) =>
-    h('button', { class: Prefs.values.appearance === id ? 'on' : '', onclick: () => Prefs.set({ appearance: id }) }, t(label))));
-
-  const paintLanguage = () => language.replaceChildren(...[['auto', t('Как в системе')], ['ru', 'Русский'], ['en', 'English']].map(([id, label]) =>
-    h('button', { class: languagePref === id ? 'on' : '', onclick: () => changeLanguage(id) }, label)));
-
-  const paintTiles = () => tiles.replaceChildren(...THEME_SETS.map((set) => {
-    const th = themeVariant(set, Prefs.wantsDark);
-    const tile = h('button', { class: 'tile' + (Prefs.values.themeID === set.id ? ' selected' : ''), onclick: () => Prefs.set({ themeID: set.id }) },
-      h('div', { class: 'dots' }, [th.heading, th.key, th.string, th.keyword].map((c) => h('i', { style: { background: c } }))),
-      h('div', { class: 'tile-name' }, set.name));
-    tile.style.background = th.background;
-    tile.style.color = th.text;
-    return tile;
-  }));
-
-  const paintPreview = () => {
-    const th = Prefs.theme;
-    const size = Prefs.values.fontSize;
-    const hsp = Prefs.values.headingSpacing;
-    for (const preview of previews) {
-      preview.style.background = th.background;
-      preview.style.color = th.text;
-      preview.style.fontFamily = Prefs.fontFamily;
-      preview.replaceChildren(
-        h('div', { style: { fontSize: size * 1.5 + 'px', fontWeight: 600, color: th.heading, paddingTop: size * 0.3 * hsp + 'px', paddingBottom: size * 0.2 * hsp + 'px' } }, t('Заголовок')),
-        h('div', { style: { fontSize: size + 'px' } }, t('Так будет выглядеть обычный текст документа.')),
-        h('div', { class: 'pv-code', style: { fontSize: size * 0.85 + 'px' } },
-          Prefs.values.showLineNumbers ? h('span', { style: { color: th.gutter } }, '1') : null,
-          h('span', { style: { color: th.key } }, '"key": '), h('span', { style: { color: th.string } }, '"value"')));
-    }
-    sizeLabel.textContent = `${Math.round(Prefs.values.fontSize)} pt`;
-    spacingLabel.textContent = `×${Prefs.values.headingSpacing.toFixed(1)}`;
-  };
-
-  const fontSelect = h('select', { onchange: (e) => Prefs.set({ fontName: e.target.value }) },
-    FONTS.map((f) => h('option', { value: f, selected: P.fontName === f }, f === SYSTEM_FONT ? t('Системный') : f)));
-  const sizeInput = h('input', { type: 'range', min: 10, max: 28, step: 1, value: P.fontSize, oninput: (e) => Prefs.set({ fontSize: Number(e.target.value) }) });
-  const spacingInput = h('input', { type: 'range', min: 0.5, max: 2.5, step: 0.1, value: P.headingSpacing, oninput: (e) => Prefs.set({ headingSpacing: Number(e.target.value) }) });
-  const check = (label, key) => h('label', { class: 'check' },
-    h('input', { type: 'checkbox', checked: P[key], onchange: (e) => Prefs.set({ [key]: e.target.checked }) }), h('span', null, t(label)));
-
-  // Syntax highlighting: a master switch and one switch per language.
-  const langChecks = (types) => h('div', { class: 'lang-grid' }, types.map((type) => h('label', { class: 'check' },
-    h('input', {
-      type: 'checkbox', checked: Syntax.isOn(type), disabled: Prefs.values.syntaxOn === false,
-      onchange: (e) => {
-        const off = new Set(Prefs.values.syntaxOff || []);
-        if (e.target.checked) off.delete(type); else off.add(type);
-        Prefs.set({ syntaxOff: [...off] });
-      },
-    }), h('span', null, TYPE_TITLES[type]))));
-  const allBtn = (label, off) => h('button', {
-    class: 'btn', disabled: Prefs.values.syntaxOn === false,
-    onclick: () => Prefs.set({ syntaxOff: off ? [...PROGRAMMING_TYPES, ...MARKUP_TYPES] : [] }),
-  }, t(label));
-
-  const paneContent = {
-    appearance: () => [card('Режим', appearance), card('Тема', tiles, h('div', { class: 'small muted' }, t('Dracula и Monokai всегда тёмные.'))), previews[0]],
-    text: () => [
-      card('Шрифт и размер', row('Шрифт', fontSelect), row('Размер', sizeInput, sizeLabel), row('Отступы заголовков', spacingInput, spacingLabel)),
-      card('Исходник', check('Показывать номера строк', 'showLineNumbers')),
-      card('Проверка текста',
-        check('Проверять орфографию и грамматику в режиме правки', 'spellCheck'),
-        h('div', { class: 'small muted' }, t('Русский и английский: ошибки подчёркиваются, исправление — в контекстном меню. Работает в Markdown, TXT, RTF и TeX; в исходном коде проверка выключена.'))),
-      previews[1]],
-    syntax: () => [
-      card('Подсветка синтаксиса',
-        check('Включить подсветку синтаксиса', 'syntaxOn'),
-        h('div', { class: 'small muted' }, t('Цвета берутся из выбранной темы. Подсветка работает в режимах чтения, исходника и правки, а также в блоках кода Markdown.'))),
-      card('Программирование', langChecks(PROGRAMMING_TYPES)),
-      card('Разметка и данные', langChecks(MARKUP_TYPES)),
-      h('div', { class: 'btn-row' }, allBtn('Включить все', false), allBtn('Выключить все', true))],
-    files: () => [card('Обновление', check('Обновлять файл автоматически, когда он изменился на диске', 'autoReload'))],
-    language: () => [card('Язык интерфейса', language, h('div', { class: 'small muted' }, t('Язык меняется сразу.')))],
-    updates: () => [card('Обновления', ...updatesCard(), h('div', { class: 'small muted' }, t('Лицензия: © 2026 Slipcast-dev. Изменять и распространять Grizzly без письменного согласия автора запрещено.')))],
-  };
-
-  const paintNav = () => nav.replaceChildren(...SETTINGS_PANES.map(([id, label, ic]) => h('button', {
-    class: 'snav-item' + (settingsPane === id ? ' on' : ''),
-    onclick: () => { settingsPane = id; settingsRefresh(); },
-  }, icon(ic, 17), h('span', { class: 'ellipsis' }, t(label)))));
-
-  const paintBody = () => {
-    const scrollTop = body.scrollTop;
-    const current = SETTINGS_PANES.find(([id]) => id === settingsPane) || SETTINGS_PANES[0];
-    body.replaceChildren(h('div', { class: 'pane-title' }, t(current[1])), ...paneContent[current[0]]());
-    body.scrollTop = scrollTop;
-  };
-
-  settingsRefresh = () => {
-    paintAppearance();
-    paintLanguage();
-    paintTiles();
-    paintPreview();
-    sizeInput.value = Prefs.values.fontSize;
-    spacingInput.value = Prefs.values.headingSpacing;
-    paintNav();
-    paintBody();
-  };
-  settingsRefresh();
-
-  root.append(h('div', { class: 'modal-back modal-settings', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'dialog settings' },
-      h('div', { class: 'dialog-head' }, h('div', { class: 'dialog-title' }, t('Настройки')),
-        h('button', { class: 'plain', onclick: close }, icon('x', 16))),
-      h('div', { class: 'settings-layout' }, nav, body))));
-}
-
-// ---- Updates ------------------------------------------------------------------
-
-/** Where an update stands: idle | checking | upToDate | available | downloading | installing | failed. */
-const Update = {
-  phase: 'idle', version: null, notes: '', progress: 0, message: '',
-  set(patch) { Object.assign(this, patch); updateViews.forEach((fn) => fn()); },
-};
-const updateViews = new Set();
-
-async function checkForUpdates(silent) {
-  if (['checking', 'downloading', 'installing'].includes(Update.phase)) return;
-  Update.set({ phase: 'checking' });
-  const res = await window.api.checkUpdate();
-  if (!res.ok) {
-    Update.set({ phase: silent ? 'idle' : 'failed', message: t('Не удалось проверить обновления. Проверьте подключение к интернету.') });
-  } else if (res.available) {
-    Update.set({ phase: 'available', version: res.version, notes: res.notes || '' });
-    if (silent) openUpdateDialog();
-  } else {
-    Update.set({ phase: 'upToDate' });
-  }
-}
-
-/** What is open right now: tabs, panes, mode and scroll positions, so the restarted app can put it back. */
-function sessionSnapshot() {
-  document.querySelectorAll('#panes .scroll').forEach((s) => { if (s.dataset.key) scrollMemory.set(s.dataset.key, s.scrollTop); });
-  const index = (id) => App.documents.findIndex((d) => d.id === id);
-  return {
-    paths: App.documents.map((d) => d.path),
-    scroll: App.documents.map((d) => scrollMemory.get(`${d.id}:${App.mode}`) || 0),
-    left: index(App.selection),
-    right: index(App.rightSelection),
-    split: App.isSplit,
-    mode: App.mode,
-  };
-}
-
-/** Reopens what sessionSnapshot saved before the update restart. */
-async function restoreSession(s) {
-  if (!s || !Array.isArray(s.paths) || !s.paths.length) return;
-  const ids = new Map();
-  for (let i = 0; i < s.paths.length; i++) {
-    const p = s.paths[i];
-    if (typeof p !== 'string') continue;
-    const known = Library.fileByPath(p);
-    await App.show(known ? known.id : null, p, 'left', false);
-    const doc = App.documents.find((d) => d.path === p);
-    if (doc) ids.set(i, doc.id);
-  }
-  if (!App.documents.length) return;
-  if (['reading', 'source', 'edit'].includes(s.mode)) App.mode = s.mode;
-  const left = ids.get(s.left) || App.documents[0].id;
-  const right = ids.get(s.right);
-  App.selection = left;
-  App.isSplit = !!s.split && !!right && right !== left;
-  App.rightSelection = App.isSplit ? right : null;
-  App.focusedPane = 'left';
-  s.paths.forEach((_, i) => { if (ids.has(i) && s.scroll && s.scroll[i] > 0) scrollMemory.set(`${ids.get(i)}:${App.mode}`, s.scroll[i]); });
-  App.render(['all']);
-}
-
-async function installUpdate() {
-  Update.set({ phase: 'downloading', progress: 0 });
-  const downloaded = await window.api.downloadUpdate();
-  if (!downloaded.ok) {
-    Update.set({ phase: 'failed', message: downloaded.code === 'ECHECKSUM'
-      ? t('Контрольная сумма файла не совпала. Обновление не установлено.')
-      : downloaded.code === 'ENETWORK'
-        ? t('Не удалось скачать обновление. Проверьте подключение к интернету.')
-        : t('Не удалось скачать обновление.') });
-    return;
-  }
-  // Ask about unsaved edits before the app quits; the new version is started by a helper once it has exited.
-  if (!(await App.confirmDiscard(App.documents.map((d) => d.id)))) { Update.set({ phase: 'available' }); return; }
-  Update.set({ phase: 'installing' });
-  await window.api.saveSession(sessionSnapshot());
-  const applied = await window.api.applyUpdate();
-  if (!applied.ok) {
-    Update.set({ phase: 'failed', message: t('Скачанное обновление открыто в проводнике: запустите его вручную.') });
-  }
-}
-
-/** The status block with its buttons: used in Settings and in the dialog shown after the check at launch. */
-function updatesCard() {
-  const box = h('div', { class: 'update-box' });
-  const paint = () => {
-    const U = Update;
-    const busy = ['checking', 'downloading', 'installing'].includes(U.phase);
-    const kids = [];
-    if (U.phase === 'checking') kids.push(h('div', null, t('Проверяем обновления…')));
-    if (U.phase === 'upToDate') kids.push(h('div', { class: 'ok' }, '✓ ' + t('У вас установлена последняя версия.')));
-    if (U.phase === 'available') {
-      kids.push(h('div', { class: 'update-title' }, t('Вышла новая версия %@', U.version)),
-        h('div', { class: 'small muted' }, t('Установлена версия %@.', appVersion)),
-        U.notes ? h('pre', { class: 'update-notes' }, U.notes) : null,
-        h('div', { class: 'btn-row' },
-          h('button', { class: 'btn primary', onclick: installUpdate }, t('Скачать и установить')),
-          h('button', { class: 'btn', onclick: closeUpdateDialog }, t('Позже'))));
-    }
-    if (U.phase === 'downloading') {
-      kids.push(h('div', null, t('Загрузка обновления… %lld%%', Math.round(U.progress * 100))),
-        h('progress', { max: 1, value: U.progress }));
-    }
-    if (U.phase === 'installing') kids.push(h('div', null, t('Устанавливаем… Grizzly перезапустится.')));
-    if (U.phase === 'failed') kids.push(h('div', { class: 'warn' }, U.message));
-    box.replaceChildren(
-      h('div', { class: 'srow' }, h('div', { class: 'slabel' }, t('Установленная версия')), h('span', null, appCodename ? appVersion + ' ' + appCodename : appVersion)),
-      h('div', { class: 'btn-row' }, h('button', { class: 'btn', disabled: busy, onclick: () => checkForUpdates(false) }, t('Проверить обновления'))),
-      ...kids,
-      h('div', { class: 'small muted' }, t('Grizzly проверяет GitHub при каждом запуске. Новая версия скачивается и устанавливается прямо из приложения.')));
-  };
-  paint();
-  const view = () => { if (box.isConnected) paint(); else updateViews.delete(view); };
-  updateViews.add(view);
-  return [box];
-}
-
-function closeUpdateDialog() { document.querySelectorAll('.modal-update').forEach((n) => n.remove()); }
-
-/** Shown over the window when the check at launch finds a newer version. */
-function openUpdateDialog() {
-  if (document.querySelector('.modal-update')) return;
-  const box = h('div', { class: 'update-box' });
-  const paint = () => {
-    const U = Update;
-    box.replaceChildren();
-    if (U.phase === 'available') {
-      box.append(h('div', { class: 'update-title' }, t('Вышла новая версия %@', U.version)),
-        h('div', { class: 'small muted' }, t('Установлена версия %@.', appVersion)),
-        U.notes ? h('pre', { class: 'update-notes' }, U.notes) : null,
-        h('div', { class: 'dialog-actions' },
-          h('button', { class: 'btn', onclick: closeUpdateDialog }, t('Позже')),
-          h('button', { class: 'btn primary', onclick: installUpdate }, t('Скачать и установить'))));
-    } else if (U.phase === 'downloading') {
-      box.append(h('div', null, t('Загрузка обновления… %lld%%', Math.round(U.progress * 100))), h('progress', { max: 1, value: U.progress }));
-    } else if (U.phase === 'installing') {
-      box.append(h('div', null, t('Устанавливаем… Grizzly перезапустится.')));
-    } else if (U.phase === 'failed') {
-      box.append(h('div', { class: 'warn' }, U.message),
-        h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onclick: closeUpdateDialog }, t('Закрыть'))));
-    } else {
-      closeUpdateDialog();
-    }
-  };
-  paint();
-  const view = () => { if (box.isConnected) paint(); else updateViews.delete(view); };
-  updateViews.add(view);
-  $('overlay-root').append(h('div', { class: 'modal-back modal-update' }, h('div', { class: 'dialog update' }, box)));
-}
-
-let appVersion = '';
-let appCodename = '';
-function initUpdates(version, codename) {
-  appVersion = version;
-  appCodename = codename || '';
-  window.api.onUpdateProgress((p) => Update.set({ progress: p }));
-}
-
-// ---- Commands shared by menu, toolbar and boot ------------------------------
-
-async function openFolders() {
-  const dirs = await window.api.openFolderDialog();
-  for (const d of dirs || []) await App.importFolder(d);
-}
-
-/** Creates a file (name, place and format are chosen in the save dialog) and opens it for editing. */
-async function newFile() {
-  const result = await window.api.newFile();
-  if (!result.ok) {
-    if (result.code !== 'ECANCEL') App.fail(t('Не удалось создать «%@».', result.name || ''));
-    return;
-  }
-  await App.open([result.path]);
-  App.setMode('edit');
-}
-
-async function openFiles() {
-  const paths = await window.api.openDialog();
-  if (paths && paths.length) App.open(paths);
-}
-
-/** The window is closing with unsaved edits: ask about every file (save / don't save / cancel), then really close. */
-async function closeWindow() {
-  if (await App.confirmDiscard(App.documents.map((d) => d.id))) await window.api.closeWindow();
-}
-
-function runCommand(action) {
-  switch (action) {
-    case 'open': openFiles(); break;
-    case 'openFolder': openFolders(); break;
-    case 'newFile': newFile(); break;
-    case 'closeTab': if (App.current) App.close(App.current.id); break;
-    case 'closeWindow': closeWindow(); break;
-    case 'settings': openSettings(); break;
-    case 'find': App.showFind(); break;
-    case 'replace': if (App.documents.length) { App.isReplaceVisible = true; App.showFind(); } break;
-    case 'exportHtml': exportCurrent('html'); break;
-    case 'exportPdf': exportCurrent('pdf'); break;
-    case 'palette': openPalette(); break;
-    case 'findNext': App.stepMatch(1); break;
-    case 'findPrev': App.stepMatch(-1); break;
-    case 'nextTab': App.cycleTab(1); break;
-    case 'prevTab': App.cycleTab(-1); break;
-    case 'split': if (App.documents.length) App.toggleSplit(); break;
-    case 'modeReading': App.setMode('reading'); break;
-    case 'modeSource': App.setMode('source'); break;
-    case 'modeEdit': App.setMode('edit'); break;
-    case 'saveAs': if (App.current) App.saveAs(App.current.id); break;
-    case 'save': if (App.current) App.save(App.current.id); break;
-    case 'reload': if (App.current) App.refresh(App.current.id); break;
-    case 'fontUp': Prefs.resizeFont(1); break;
-    case 'fontDown': Prefs.resizeFont(-1); break;
-  }
-}
-
-function initDragAndDrop() {
-  const hintEl = $('drop-hint');
-  let depth = 0;
-  const external = (e) => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
-  window.addEventListener('dragenter', (e) => { if (external(e)) { depth++; hintEl.hidden = false; hintEl.textContent = t('Открыть'); } });
-  window.addEventListener('dragleave', (e) => { if (external(e) && --depth <= 0) { depth = 0; hintEl.hidden = true; } });
-  window.addEventListener('dragover', (e) => { if (external(e)) e.preventDefault(); });
-  window.addEventListener('drop', (e) => {
-    depth = 0;
-    hintEl.hidden = true;
-    if (!external(e)) return;
-    e.preventDefault();
-    const paths = Array.from(e.dataTransfer.files).map((f) => window.api.pathForFile(f)).filter(Boolean);
-    if (paths.length) App.openPaths(paths);
-  });
-}
-
-document.addEventListener('keydown', (e) => {
-  // Select All outside of text fields selects the whole document text, not just the visible part of the page.
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a'
-      && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName)) {
-    const area = (document.querySelector('.pane-header.focused') || {}).parentElement?.querySelector('.scroll') || document.querySelector('.scroll');
-    if (area) {
-      e.preventDefault();
-      const range = document.createRange();
-      range.selectNodeContents(area);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-    }
-    return;
-  }
-  if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|BUTTON)$/.test(document.activeElement && document.activeElement.tagName)) {
-    if (document.querySelector('.modal-preview')) { e.preventDefault(); closeQuickLook(); return; }
-    if (App.selectedFileID && !document.querySelector('.modal-back')) { e.preventDefault(); quickLook(App.selectedFileID); return; }
-  }
-  if (e.key !== 'Escape') return;
-  if (document.querySelector('.modal-preview')) { closeQuickLook(); return; }
-  if (Menus.el || Popover.el) { Menus.close(); Popover.close(); return; }
-  const settings = document.querySelector('.modal-settings');
-  if (settings) { settings.remove(); settingsRefresh = null; return; }
-  if (App.errorMessage) { App.errorMessage = null; renderErrorDialog(); return; }
-  if (App.isFindVisible) App.hideFind();
-});
-
-function buildUI() {
-  buildSidebarFrame();
-  buildMainFrame();
-  initResizer();
-  initDragAndDrop();
-  applySidebarVisibility();
-  Prefs.onChange(() => {
-    applyTheme();
-    if (settingsRefresh) settingsRefresh();
-    App.render(['all']);
-  });
+  return box;
 }

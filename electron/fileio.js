@@ -93,6 +93,44 @@ function replaceFileIfUnchanged(file, data, expectedMtimeMs) {
   replaceFile(file, data);
 }
 
+/** Async version of isModifiedOnDisk. */
+async function isModifiedOnDiskAsync(file, expectedMtimeMs) {
+  if (expectedMtimeMs == null) return false;
+  try {
+    const stat = await fs.promises.stat(file);
+    return Math.abs(stat.mtimeMs - expectedMtimeMs) > 0.5;
+  } catch {
+    return false;
+  }
+}
+
+/** Async atomic file replacement preserving symlinks and permissions. Never falls back to in-place truncation. */
+async function replaceFileAsync(file, data) {
+  let target = file;
+  try { target = await fs.promises.realpath(file); } catch { /* a new file */ }
+  let stat = null;
+  try { stat = await fs.promises.stat(target); } catch { /* new file */ }
+  if (!stat) { await fs.promises.writeFile(target, data); return; }
+  const mode = stat.mode & 0o7777;
+  const temp = path.join(path.dirname(target), `.grizzly-${crypto.randomUUID()}.tmp`);
+  try {
+    await fs.promises.writeFile(temp, data, { mode });
+    await fs.promises.chmod(temp, mode);
+    await fs.promises.rename(temp, target);
+  } catch (err) {
+    try { await fs.promises.rm(temp, { force: true }); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
+/** Async version of replaceFileIfUnchanged. */
+async function replaceFileIfUnchangedAsync(file, data, expectedMtimeMs) {
+  if (await isModifiedOnDiskAsync(file, expectedMtimeMs)) {
+    throw Object.assign(new Error('file modified on disk'), { code: 'ECONFLICT' });
+  }
+  await replaceFileAsync(file, data);
+}
+
 /** Crash recovery: unsaved text is copied to disk a moment after it is typed, one small JSON file per document,
  *  and removed as soon as the text is saved or discarded. */
 class RecoveryStore {
@@ -126,5 +164,8 @@ class RecoveryStore {
 
 module.exports = {
   EIGHT_BIT, detectCyrillic, encode8, encodeLatin1,
-  isModifiedOnDisk, replaceFile, replaceFileIfUnchanged, RecoveryStore,
+  isModifiedOnDisk, isModifiedOnDiskAsync,
+  replaceFile, replaceFileAsync,
+  replaceFileIfUnchanged, replaceFileIfUnchangedAsync,
+  RecoveryStore,
 };

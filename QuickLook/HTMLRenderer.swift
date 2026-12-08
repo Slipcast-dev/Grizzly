@@ -100,6 +100,12 @@ enum HTMLRenderer {
             out += "<table><tr>" + header.map { "<th>\(inline($0))</th>" }.joined() + "</tr>"
             for r in rows { out += "<tr>" + r.map { "<td>\(inline($0))</td>" }.joined() + "</tr>" }
             out += "</table>"
+        case .frontmatter(let fields):
+            out += "<div style=\"border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:.88em;opacity:.85\">"
+            for (k, v) in fields {
+                out += "<div><strong>\(escape(k)):</strong> \(escape(v))</div>"
+            }
+            out += "</div>"
         }
         return out
     }
@@ -112,6 +118,8 @@ enum HTMLRenderer {
             ("\\*\\*([^*]+)\\*\\*", "<strong>$1</strong>"),
             ("(?<![*\\w])\\*([^*\\n]+)\\*(?!\\w)", "<em>$1</em>"),
             ("~~([^~]+)~~", "<s>$1</s>"),
+            ("\\[\\[([^\\[\\]|]+)\\|([^\\[\\]]+)\\]\\]", "<span style=\"text-decoration:underline;opacity:.85\">$2</span>"),
+            ("\\[\\[([^\\[\\]|]+)\\]\\]", "<span style=\"text-decoration:underline;opacity:.85\">$1</span>"),
             // The tags were escaped above; the few Grizzly writes itself are turned back.
             ("&lt;u&gt;(.*?)&lt;/u&gt;", "<u>$1</u>"),
             ("&lt;mark class=&quot;(violet|pink|orange|mint|blue)&quot;&gt;(.*?)&lt;/mark&gt;", "<mark class=\"$1\">$2</mark>"),

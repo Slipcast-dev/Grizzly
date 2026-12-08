@@ -34,8 +34,10 @@ jobs:
       - name: Syntax check
         run: |
           for f in main.js preload.js fileio.js updater.js renderer/*.js scripts/*.js; do node --check "$f"; done
-      - name: Unit tests
+      - name: Unit tests (core, fileio, main, updater, version, i18n)
         working-directory: .
         run: node --test tests/*.test.cjs
+      - name: Electron E2E smoke test
+        run: xvfb-run --auto-servernum npx electron --no-sandbox scripts/smoke.js ../samples/README.md ../samples/data.csv
       - name: Audit dependencies (including Electron)
         run: npm audit --audit-level=high

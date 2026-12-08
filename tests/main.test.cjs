@@ -17,10 +17,10 @@ vm.createContext(ctx);
 let api;
 try {
   // main.js touches `app` at load time; the stub swallows it. Helpers are read from the same script scope.
-  api = vm.runInContext(`${src}\n({ encodeText, readText, validPath, rtfToText, textToRtf, templateFor, EXTENSIONS, INDEX_URL, trusted, approveRead, approve, approveDir, canRead, canWrite, isUnderApprovedDir })`, ctx);
+  api = vm.runInContext(`${src}\n({ encodeText, readText, readTextAsync, validPath, rtfToText, textToRtf, templateFor, EXTENSIONS, INDEX_URL, trusted, approveRead, approve, approveDir, canRead, canWrite, isUnderApprovedDir })`, ctx);
 } catch (err) { console.error('main.js did not load:', err); api = null; }
 
-test('main.js helpers load', () => assert.ok(api.encodeText));
+test('main.js helpers load', () => assert.ok(api.encodeText && api.readTextAsync));
 
 test('path validation rejects relative paths and unsupported types', () => {
   assert.strictEqual(api.validPath('/etc/passwd'), false);

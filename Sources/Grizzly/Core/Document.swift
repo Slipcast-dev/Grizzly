@@ -17,12 +17,13 @@ struct Document: Identifiable, Hashable {
     let syntaxStates: [Int]
     /// Modification date of the file when it was read; used to notice outside changes.
     var modified: Date?
+    /// Cached word count computed once when the document is loaded.
+    let wordCount: Int
 
     /// Syntax colors are skipped for very large files.
     var isLarge: Bool { text.utf8.count > FileLoader.highlightLimit }
 
     var name: String { url.lastPathComponent }
-    var wordCount: Int { text.split { $0.isWhitespace || $0.isNewline }.count }
 
     init(url: URL) throws {
         let loaded = try FileLoader.read(url)
@@ -35,6 +36,7 @@ struct Document: Identifiable, Hashable {
         self.lineEndings = parsed.endings
         self.lines = normalized.components(separatedBy: "\n")
         self.modified = Document.modificationDate(url)
+        self.wordCount = loaded.text.split { $0.isWhitespace || $0.isNewline }.count
         let lines = self.lines
         self.syntaxStates = loaded.text.utf8.count > FileLoader.highlightLimit ? [] : SyntaxEngine.states(lines, type: type)
         self.csv = type == .csv
