@@ -59,12 +59,6 @@ final class Preferences: ObservableObject {
     /// Multiplier for the space around Markdown headings.
     @Published var headingSpacing: Double { didSet { defaults.set(headingSpacing, forKey: "headingSpacing") } }
     @Published var showLineNumbers: Bool { didSet { defaults.set(showLineNumbers, forKey: "showLineNumbers") } }
-    /// The glass effect: the window is see-through and blurs what is behind it. `glassAmount` is how much (0...1).
-    @Published var glassEnabled: Bool { didSet { defaults.set(glassEnabled, forKey: "glassEnabled") } }
-    /// How much each part lets the desktop through (0...1): the document, the tab bar and the sidebar are set apart.
-    @Published var glassAmount: Double { didSet { defaults.set(glassAmount, forKey: "glassAmount") } }
-    @Published var glassTabs: Double { didSet { defaults.set(glassTabs, forKey: "glassTabs") } }
-    @Published var glassSidebar: Double { didSet { defaults.set(glassSidebar, forKey: "glassSidebar") } }
     @Published var autoReload: Bool { didSet { defaults.set(autoReload, forKey: "autoReload") } }
     /// A check list item that gets ticked moves to the end of its list.
     @Published var moveDoneTasks: Bool { didSet { defaults.set(moveDoneTasks, forKey: "moveDoneTasks") } }
@@ -86,10 +80,6 @@ final class Preferences: ObservableObject {
         uiFontSize = d.object(forKey: "uiFontSize") as? Double ?? AppFont.defaultSize
         headingSpacing = d.object(forKey: "headingSpacing") as? Double ?? 1
         showLineNumbers = d.object(forKey: "showLineNumbers") as? Bool ?? true
-        glassEnabled = d.object(forKey: "glassEnabled") as? Bool ?? true
-        glassAmount = d.object(forKey: "glassAmount") as? Double ?? 0.35
-        glassTabs = d.object(forKey: "glassTabs") as? Double ?? (d.object(forKey: "glassAmount") as? Double ?? 0.35)
-        glassSidebar = d.object(forKey: "glassSidebar") as? Double ?? 1
         autoReload = d.object(forKey: "autoReload") as? Bool ?? false
         moveDoneTasks = d.object(forKey: "moveDoneTasks") as? Bool ?? true
         syntaxEnabled = d.object(forKey: "syntaxEnabled") as? Bool ?? true
@@ -126,13 +116,6 @@ final class Preferences: ObservableObject {
 
     /// Changes with the interface font; the views that use `AppFont` are rebuilt when it does.
     var uiFontKey: String { "\(uiFontName)|\(uiFontSize)" }
-
-    /// Opacity of the backgrounds of documents and tabs: 1 without the glass effect.
-    var surfaceOpacity: Double { glassEnabled ? 1 - 0.8 * glassAmount : 1 }
-    /// The same for the tab bar.
-    var tabsOpacity: Double { glassEnabled ? 1 - 0.8 * glassTabs : 1 }
-    /// Opacity of the tint over the sidebar's own material: 0 (the plain system sidebar) when the slider is at 100%.
-    var sidebarTint: Double { glassEnabled ? 1 - glassSidebar : 0 }
 
     var wantsDark: Bool {
         switch appearance {

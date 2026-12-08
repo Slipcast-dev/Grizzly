@@ -308,16 +308,27 @@ button:disabled { opacity: .4; }
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--accent) 70%, transparent); background-clip: padding-box; border: 3px solid transparent; }
 
 /* ---- Settings: section list on the left, cards on the right ---- */
-.dialog.settings { width: min(920px, 94vw); height: min(680px, 90vh); }
+.dialog.settings { width: min(740px, 90vw); height: auto; max-height: min(600px, 85vh); }
 .settings-layout { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); margin-top: 8px; }
-.snav { width: 250px; flex: none; padding: 12px; display: flex; flex-direction: column; gap: 4px; background: color-mix(in srgb, var(--text) 4%, transparent); border-right: 1px solid var(--line); }
+.snav { width: 220px; flex: none; padding: 12px; display: flex; flex-direction: column; gap: 4px; background: color-mix(in srgb, var(--text) 4%, transparent); border-right: 1px solid var(--line); }
 .snav-item { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--text); text-align: left; }
-.settings-layout .dialog-scroll { flex: 1; min-width: 0; padding: 18px 24px 24px; overflow-y: scroll; }
+.settings-layout .dialog-scroll { flex: 1; min-width: 0; padding: 18px 24px 24px; overflow-y: auto; }
 .pane-title { font-size: 20px; font-weight: 600; }
 .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: color-mix(in srgb, var(--text) 3%, transparent); }
 .card-title { font-weight: 600; }
 .lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 .btn-row { display: flex; gap: 8px; }
+
+/* ---- FAQ modal ---- */
+.dialog.faq { width: min(820px, 92vw); height: min(600px, 86vh); }
+.faq-head { gap: 12px; padding-bottom: 6px; }
+.faq-title { display: inline-flex; align-items: center; gap: 8px; }
+.faq-title .ico { color: var(--accent); }
+.faq-head-right { display: flex; align-items: center; gap: 8px; }
+.faq-search { margin: 0; width: 220px; height: 30px; font-size: 13px; }
+.faq-card { gap: 6px; }
+.faq-cat-badge { font-weight: 600; }
+.faq-answer { font-size: 13.5px; line-height: 1.55; color: var(--text); opacity: .92; }
 
 /* ---- Tags: chips at the bottom of the sidebar ---- */
 .tag-panel { flex: none; border-top: 1px solid var(--line); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; max-height: 150px; }
@@ -327,6 +338,12 @@ button:disabled { opacity: .4; }
 .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; border: 0; border-radius: 999px; padding: 2px 9px; font-size: 12px; background: var(--hover); color: var(--text); }
 .chip-count { font-size: 10px; opacity: .7; }
 button.chip.on, button.chip.on:hover:not(:disabled) { background: var(--accent); color: #fff; }
+
+/* ---- Sidebar footer: Settings & FAQ below Tags ---- */
+.side-footer { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.side-foot-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 13px; text-align: left; }
+.side-foot-btn .ico { color: var(--secondary); }
+.side-foot-btn:hover .ico { color: var(--accent); }
 .text-input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); outline: 0; user-select: text; }
 .text-input:focus { border-color: var(--accent); }
 

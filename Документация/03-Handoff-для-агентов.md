@@ -29,7 +29,7 @@ Grizzly/
 │   │                                # Outline, LineDiff, DraftStore, Attachments, ContentsLister, FontLibrary, Updater, Localization
 │   ├── Features/                    # UI: ContentView, PaneView, TabBar, SidebarView, SmartFolderEditor, EditorView,
 │   │                                # LiveTextView, LiveStyler, MarkdownStyler, FormatBar, FindBar, LibrarySearchView,
-│   │                                # CommandPalette, MergeView, SettingsView, GlassWindow, ContentsPreview, AttachmentSupport, TagViews
+│   │                                # CommandPalette, MergeView, SettingsView, FAQView, ContentsPreview, AttachmentSupport, TagViews
 │   ├── Library/                     # LibraryStore.swift (виртуальная библиотека, теги, смарт-папки, история)
 │   └── Render/                      # CSVTableView.swift (сортировка + фильтрация)
 ├── QuickLook/                       # Расширение Finder (.appex): PreviewProvider.swift, HTMLRenderer.swift, Info.plist, entitlements
@@ -38,7 +38,7 @@ Grizzly/
 │   ├── preload.js                   # Узкий contextBridge (`window.api`) + одобрение OS drag-and-drop
 │   ├── fileio.js                    # Кодировки, isModifiedOnDisk(Async), replaceFile(Async), RecoveryStore (без Electron)
 │   ├── updater.js                   # GitHub Releases API (Windows .exe / Linux .AppImage), Range-загрузка, SHA-256
-│   ├── renderer/                    # index.html, styles.css, base.js, core.js, state.js, ui-helpers.js, ui-sidebar.js, ui.js, ui-dialogs.js, boot.js, strings-en.js
+│   ├── renderer/                    # index.html, styles.css, base.js, core.js, state.js, ui-helpers.js, ui-sidebar.js, ui.js, ui-dialogs.js, ui-faq.js, boot.js, strings-en.js
 │   ├── scripts/                     # gen-strings.js (генерация таблиц перевода), smoke.js (e2e-проверка)
 │   └── package.json, strings-en.json
 ├── resources/                       # AppIcon.icns, assets/ (баннеры README), fonts/ (16 семейств SIL OFL), {ru,en}.lproj/Localizable.strings

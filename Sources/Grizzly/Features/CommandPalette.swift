@@ -48,6 +48,7 @@ struct CommandPalette: View {
             }
         }
         cmd(L("Настройки…"), "gearshape") { SettingsOpener.show() }
+        cmd(L("FAQ"), "questionmark.circle") { state.faqVisible = true }
         for d in state.documents {
             all.append(Item(title: d.name, detail: L("Открытая вкладка"), symbol: d.type.symbol, run: { state.assign(d.id, to: state.isSplit ? state.focusedPane : .left) }))
         }

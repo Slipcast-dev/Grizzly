@@ -62,6 +62,7 @@ struct GrizzlyApp: App {
         }
         .windowToolbarStyle(.unified)
         Settings { SettingsView().environmentObject(settings) }
+            .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Новый файл…") { state.presentNewFilePanel() }

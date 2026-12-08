@@ -11,18 +11,15 @@ struct ContentView: View {
 
         NavigationSplitView {
             SidebarView()
-                .background(theme.background.opacity(prefs.sidebarTint))
                 .id(prefs.uiFontKey)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
         } detail: {
             DetailView(fontSize: CGFloat(prefs.fontSize))
                 .id(prefs.uiFontKey)
-                .background(theme.background.opacity(prefs.surfaceOpacity))
-                .background { if prefs.glassEnabled { VisualEffect(material: .underWindowBackground) } }
+                .background(theme.background)
         }
         .environment(\.font, AppFont.body)
         .background(WindowFrameSaver(name: "GrizzlyMainWindow"))
-        .background(GlassWindowConfigurator(enabled: prefs.glassEnabled))
         .navigationTitle(state.current?.name ?? "Grizzly")
         .toolbar {
             // The view mode switch sits in the middle of the title bar; everything else for the current file is on the right.
@@ -67,15 +64,9 @@ struct ContentView: View {
                     .buttonStyle(.hover)
                     .help("Эмодзи и символы (⌃⌘Пробел)")
                     .disabled(state.documents.isEmpty)
-                // Rightmost of all: the Settings window.
-                Button { SettingsOpener.show() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.hover)
-                    .help("Настройки (⌘,)")
             }
         }
         .environment(\.theme, theme)
-        .environment(\.surfaceOpacity, prefs.surfaceOpacity)
-        .environment(\.tabsOpacity, prefs.tabsOpacity)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .onChange(of: state.mode) { _ in
             state.recomputeMatches(reset: false)
@@ -103,6 +94,7 @@ struct ContentView: View {
         }
         .animation(.easeOut(duration: 0.2), value: state.toast?.id)
         .sheet(isPresented: $updater.sheetVisible) { UpdateSheet(updater: updater) }
+        .sheet(isPresented: $state.faqVisible) { FAQView() }
         .sheet(item: $state.contentsPreview) { ContentsPreviewView(model: $0) }
         .sheet(item: $state.merge) { MergeView(model: $0) }
         .overlay {
