@@ -11,12 +11,18 @@ on:
         description: "Upload Linux 1.0.0 assets to linux-v1.0.0"
         type: boolean
         default: true
+      reuse_run_id:
+        description: "Optional: reuse already-built artifacts from a previous run ID"
+        type: string
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build-macos:
+    if: ${{ inputs.reuse_run_id == '' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,6 +43,7 @@ jobs:
             build-x64/Grizzly-*.dmg
 
   build-windows:
+    if: ${{ inputs.reuse_run_id == '' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -58,6 +65,7 @@ jobs:
           path: electron/dist/Grizzly-*-portable.exe
 
   build-linux:
+    if: ${{ inputs.reuse_run_id == '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -81,20 +89,28 @@ jobs:
             electron/dist/Grizzly-1.0.0-*.deb
 
   publish:
+    if: ${{ always() && (inputs.reuse_run_id != '' || (needs.build-macos.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success')) }}
     needs: [build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - name: Download artifacts from current run
+        if: ${{ inputs.reuse_run_id == '' }}
+        uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
-      - name: Show artifacts and SHA-256
+      - name: Download artifacts from previous run
+        if: ${{ inputs.reuse_run_id != '' }}
+        run: gh run download "${{ inputs.reuse_run_id }}" --dir release-assets
+      - name: Flatten artifacts and compute SHA-256
         run: |
+          find release-assets -mindepth 2 -type f -exec mv -t release-assets {} +
+          find release-assets -mindepth 1 -type d -empty -delete
           ls -lh release-assets
-          (cd release-assets && sha256sum *)
+          (cd release-assets && sha256sum Grizzly-*)
 
       - name: Upload Linux 1.0.0 assets to linux-v1.0.0
         if: ${{ inputs.publish_linux }}
