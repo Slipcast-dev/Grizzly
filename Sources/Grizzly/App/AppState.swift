@@ -27,6 +27,43 @@ final class AppState: ObservableObject {
     @Published var rightSelection: UUID?
     @Published var isSplit = false
     @Published var focusedPane: Pane = .left
+    @Published var pinnedTabs: Set<UUID> = []
+    func isPinned(_ id: UUID) -> Bool { pinnedTabs.contains(id) }
+    func togglePin(_ id: UUID) {
+        if pinnedTabs.contains(id) { pinnedTabs.remove(id) } else { pinnedTabs.insert(id) }
+        documents.sort { pinnedTabs.contains($0.id) && !pinnedTabs.contains($1.id) }
+    }
+
+    /// Prompts for a 1-based line number and scrolls the active document to it.
+    func promptGoToLine() {
+        guard let doc = current else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Перейти к строке…")
+        alert.informativeText = "1…\(max(1, doc.lines.count))"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 160, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Перейти"))
+        alert.addButton(withTitle: L("Отмена"))
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn,
+              let n = Int(field.stringValue.trimmingCharacters(in: .whitespaces)), n >= 1 else { return }
+        scrollTarget = ScrollTarget(unit: min(n - 1, max(0, doc.lines.count - 1)))
+    }
+
+    /// Creates a dated Markdown note (`YYYY-MM-DD.md`) with a starter template and opens it.
+    func createDailyNote() {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: Date())
+        guard let url = runFormatPanel(title: L("Ежедневная заметка…"), directory: nil, base: today, selecting: "md") else { return }
+        let body = "---\ndate: \(today)\ntags: [daily]\n---\n\n# \(today)\n\n## \(L("Задачи"))\n- [ ] \n\n## \(L("Заметки"))\n\n"
+        do {
+            try FileLoader.write(body, to: url, encoding: "UTF-8")
+            open(urls: [url])
+        } catch {
+            errorMessage = L("Не удалось создать «%@».", url.lastPathComponent)
+        }
+    }
     /// Library entry highlighted in the sidebar; follows the focused pane.
     @Published var selectedFileID: UUID?
     /// The mode of each pane: in split view one pane can be in User mode while the other shows the code.

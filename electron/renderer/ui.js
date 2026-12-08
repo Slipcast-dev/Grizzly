@@ -253,27 +253,31 @@ function tabItem(doc) {
   const isLeft = App.selection === doc.id;
   const isRight = App.isSplit && App.rightSelection === doc.id;
   const isFocused = !!App.current && App.current.id === doc.id;
+  const pinned = App.isPinned(doc.id);
   return h('div', {
-    class: 'tab' + (isFocused ? ' focused' : isLeft || isRight ? ' shown' : ''),
+    class: 'tab' + (isFocused ? ' focused' : isLeft || isRight ? ' shown' : '') + (pinned ? ' pinned' : ''),
     title: doc.path,
     onclick: (e) => App.selectTab(doc.id, e.altKey),
-    onauxclick: (e) => { if (e.button === 1) App.close(doc.id); },
+    onauxclick: (e) => { if (e.button === 1 && !pinned) App.close(doc.id); },
     oncontextmenu: (e) => Menus.at(e, [
+      { label: pinned ? t('Открепить вкладку') : t('Закрепить вкладку'), action: () => App.togglePin(doc.id) },
       { label: t('Открыть справа'), action: () => App.selectTab(doc.id, true) },
       { separator: true },
-      { label: t('Закрыть'), action: () => App.close(doc.id) },
+      { label: t('Закрыть'), disabled: pinned, action: () => App.close(doc.id) },
       { label: t('Закрыть остальные'), disabled: App.documents.length < 2, action: () => App.closeOthers(doc.id) },
     ]),
   },
-  typeIcon(doc.type, 14),
+  pinned ? h('span', { class: 'tab-pin', title: t('Закреплённая вкладка') }, '📌') : typeIcon(doc.type, 14),
   h('span', { class: 'tab-name ellipsis' }, doc.name),
   App.isDirty(doc) ? h('span', { class: 'tab-dirty', title: t('Есть несохранённые изменения.') }, '●') : null,
   isRight ? h('span', { class: 'tab-right', title: t('Показан в правой панели') }, icon('rightPane', 12)) : null,
-  h('button', {
+  pinned ? null : h('button', {
     class: 'tab-close plain', title: t('Закрыть вкладку'),
     onclick: (e) => { e.stopPropagation(); App.close(doc.id); },
   }, icon('x', 11)));
 }
+
+let syncingScroll = false;
 
 function renderPanes() {
   const panes = $('panes');
@@ -287,11 +291,26 @@ function renderPanes() {
   if (App.isSplit) els.push(h('div', { class: 'pane-divider' }), buildPane('right', fresh ? target : null));
   panes.replaceChildren(...els);
 
+  const scrollers = [...panes.querySelectorAll('.pane .scroll, .pane textarea.editor-text')];
   for (const paneEl of panes.querySelectorAll('.pane')) {
     const scroller = paneEl.querySelector('.scroll');
     if (!scroller) continue;
     const saved = scrollMemory.get(scroller.dataset.key);
     if (saved != null) scroller.scrollTop = saved;
+  }
+  if (App.isSplit && App.ui.syncScroll && scrollers.length === 2) {
+    scrollers.forEach((src, idx) => {
+      const dst = scrollers[1 - idx];
+      src.addEventListener('scroll', () => {
+        if (syncingScroll) return;
+        const maxSrc = src.scrollHeight - src.clientHeight;
+        const maxDst = dst.scrollHeight - dst.clientHeight;
+        if (maxSrc <= 0 || maxDst <= 0) return;
+        syncingScroll = true;
+        dst.scrollTop = (src.scrollTop / maxSrc) * maxDst;
+        requestAnimationFrame(() => { syncingScroll = false; });
+      }, { passive: true });
+    });
   }
 
   if (fresh) {
@@ -678,6 +697,12 @@ function editorView(doc, pane, size) {
     const col = pos - nl;
     const slot = area.closest('.pane')?.querySelector('.status-cursor');
     if (slot) slot.textContent = t('Стр %d, Кол %d', line, col);
+    if (App.ui.typewriter) {
+      const lineH = parseFloat(getComputedStyle(area).lineHeight) || (size * 1.55);
+      const targetTop = Math.max(0, (line - 1) * lineH - area.clientHeight / 2);
+      area.scrollTop = targetTop;
+      syncScroll();
+    }
   };
   area.addEventListener('keyup', updateCursor);
   area.addEventListener('click', updateCursor);

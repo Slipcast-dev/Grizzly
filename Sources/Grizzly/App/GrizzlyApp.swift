@@ -66,6 +66,7 @@ struct GrizzlyApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Новый файл…") { state.presentNewFilePanel() }
                     .keyboardShortcut("n")
+                Button("Ежедневная заметка…") { state.createDailyNote() }
                 Button("Открыть…") { state.presentOpenPanel() }
                     .keyboardShortcut("o")
                 Button("Добавить папку с диска…") { state.presentFolderPanel() }
@@ -90,7 +91,7 @@ struct GrizzlyApp: App {
                 Button("Палитра команд…") { state.paletteVisible.toggle() }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("Закрыть вкладку") {
-                    if let id = state.current?.id { state.close(id) }
+                    if let id = state.current?.id, !state.isPinned(id) { state.close(id) }
                 }
                 .keyboardShortcut("w")
             }
@@ -99,6 +100,9 @@ struct GrizzlyApp: App {
                     .keyboardShortcut("f")
                 Button("Найти во всех файлах…") { state.librarySearchVisible.toggle() }
                     .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Перейти к строке…") { state.promptGoToLine() }
+                    .keyboardShortcut("l")
+                    .disabled(state.current == nil)
                 Divider()
                 Button("Найти далее") { state.stepMatch(1) }
                     .keyboardShortcut("g")
