@@ -370,6 +370,14 @@ const App = {
   rightSelection: null, // document id in the right pane while split view is on
   isSplit: false,
   focusedPane: 'left',
+  pinnedTabs: new Set(),
+  isPinned(id) { return this.pinnedTabs.has(id); },
+  togglePin(id) {
+    if (this.pinnedTabs.has(id)) this.pinnedTabs.delete(id);
+    else this.pinnedTabs.add(id);
+    this.documents.sort((a, b) => Number(this.pinnedTabs.has(b.id)) - Number(this.pinnedTabs.has(a.id)));
+    this.render(['tabs']);
+  },
   selectedFileID: null, // library entry highlighted in the sidebar; follows the focused pane
   mode: 'reading', // reading | source | edit
   errorMessage: null,

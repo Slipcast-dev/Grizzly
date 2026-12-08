@@ -515,3 +515,12 @@ a.fn-ref:hover { text-decoration: underline; }
   #detail, #main, #panes, .pane, .scroll { display: block !important; height: auto !important; overflow: visible !important; }
   body { background: #fff !important; color: #111 !important; overflow: visible !important; }
 }
+
+/* ---- Focus mode & pinned tabs ---- */
+
+body.focus-mode #sidebar, body.focus-mode #resizer { display: none; }
+body.focus-mode #app { grid-template-columns: 0 0 minmax(0, 1fr); }
+body.focus-mode #toolbar, body.focus-mode #tabs, body.focus-mode .status { opacity: 0.25; transition: opacity 0.2s; }
+body.focus-mode #toolbar:hover, body.focus-mode #tabs:hover, body.focus-mode .status:hover { opacity: 1; }
+body.focus-mode .reading, body.focus-mode .editor-wrap { max-width: 720px; margin-left: auto; margin-right: auto; }
+.tab-pin { font-size: 11px; opacity: 0.75; }

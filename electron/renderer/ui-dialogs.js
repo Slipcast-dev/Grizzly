@@ -101,6 +101,8 @@ function openPalette() {
   const items = [];
   const cmd = (title, run) => items.push({ title, detail: t('Команда'), run });
   cmd(t('Новый файл…'), () => newFile());
+  cmd(t('Ежедневная заметка…'), () => createDailyNote());
+  cmd(t('Новый файл из шаблона…'), () => openTemplateDialog());
   cmd(t('Открыть…'), () => openFiles());
   cmd(t('Найти во всех файлах…'), () => openLibrarySearch());
   if (doc) {
@@ -108,6 +110,7 @@ function openPalette() {
     cmd(t('Сохранить как…'), () => App.saveAs(doc.id));
     cmd(t('Найти…'), () => App.showFind());
     cmd(t('Найти и заменить…'), () => { App.isReplaceVisible = true; App.showFind(); });
+    cmd(t('Перейти к строке…'), () => openGoToLine());
     cmd(t('Экспорт в HTML…'), () => exportCurrent('html'));
     cmd(t('Экспорт в PDF…'), () => exportCurrent('pdf'));
     cmd(t('Печать…'), () => window.print());
@@ -116,7 +119,10 @@ function openPalette() {
     cmd(t('Режим чтения'), () => App.setMode('reading'));
     cmd(t('Исходник'), () => App.setMode('source'));
     cmd(t('Правка'), () => App.setMode('edit'));
+    cmd(t('Режим фокуса'), () => toggleFocusMode());
+    cmd(t('Печатная машинка'), () => toggleTypewriter());
     cmd(t('Два файла рядом'), () => App.toggleSplit());
+    cmd(t('Синхронная прокрутка'), () => toggleSyncScroll());
     if (App.changedOnDisk.has(doc.id)) cmd(t('Сравнить с файлом на диске…'), () => App.compareWithDisk(doc.id));
     for (const o of Outline.items(App.textFor(doc), doc.type)) {
       items.push({ title: o.title, detail: t('Перейти · строка %d', o.line + 1), run: () => App.goToLine(o.line) });
@@ -668,17 +674,101 @@ async function closeWindow() {
   if (await App.confirmDiscard(App.documents.map((d) => d.id))) await window.api.closeWindow();
 }
 
+async function openGoToLine() {
+  const doc = App.current;
+  if (!doc) return;
+  const raw = await askText(t('Перейти к строке…'), '', t('Перейти'));
+  if (!raw) return;
+  const n = parseInt(raw.trim(), 10);
+  if (!Number.isFinite(n) || n < 1) return;
+  App.goToLine(Math.min(n - 1, Math.max(0, doc.lines.length - 1)));
+}
+
+function todayISO() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const NOTE_TEMPLATES = [
+  {
+    id: 'daily',
+    name: () => t('Ежедневная заметка'),
+    file: () => `${todayISO()}.md`,
+    body: () => `---\ndate: ${todayISO()}\ntags: [daily]\n---\n\n# ${todayISO()}\n\n## ${t('Задачи')}\n- [ ] \n\n## ${t('Заметки')}\n\n`,
+  },
+  {
+    id: 'meeting',
+    name: () => t('Заметка со встречи'),
+    file: () => `meeting-${todayISO()}.md`,
+    body: () => `---\ndate: ${todayISO()}\ntags: [meeting]\n---\n\n# ${t('Встреча')} (${todayISO()})\n\n## ${t('Участники')}\n- \n\n## ${t('Повестка')}\n- \n\n## ${t('Итоги и задачи')}\n- [ ] \n`,
+  },
+  {
+    id: 'checklist',
+    name: () => t('Чек-лист'),
+    file: () => `checklist-${todayISO()}.md`,
+    body: () => `# ${t('Чек-лист')}\n\n- [ ] \n- [ ] \n- [ ] \n`,
+  },
+];
+
+async function createFromTemplate(tpl) {
+  const res = await window.api.saveAs(tpl.file(), tpl.body(), 'UTF-8');
+  if (!res.ok) {
+    if (res.code !== 'ECANCEL') App.fail(t('Не удалось создать «%@».', tpl.file()));
+    return;
+  }
+  await App.open([res.path]);
+  App.setMode('edit');
+}
+
+function createDailyNote() { return createFromTemplate(NOTE_TEMPLATES[0]); }
+
+function openTemplateDialog() {
+  if (document.querySelector('.modal-smart')) return;
+  const prevFocus = document.activeElement;
+  const close = () => { back.remove(); if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); };
+  const list = h('div', { class: 'pal-list' }, ...NOTE_TEMPLATES.map((tpl) => h('div', {
+    class: 'pal-item',
+    onclick: () => { close(); createFromTemplate(tpl); },
+  }, h('span', { class: 'pal-title' }, tpl.name()), h('span', { class: 'pal-detail muted' }, tpl.file()))));
+  const back = h('div', { class: 'modal-back modal-smart', onmousedown: (e) => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'palette', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'lib-search-bar' }, h('strong', null, t('Новый файл из шаблона…'))),
+      list));
+  $('overlay-root').append(back);
+}
+
+function toggleFocusMode() {
+  App.ui.focusMode = !App.ui.focusMode;
+  document.body.classList.toggle('focus-mode', !!App.ui.focusMode);
+  notify(App.ui.focusMode ? t('Режим фокуса включён.') : t('Режим фокуса выключен.'));
+}
+
+function toggleTypewriter() {
+  App.ui.typewriter = !App.ui.typewriter;
+  notify(App.ui.typewriter ? t('Печатная машинка включена.') : t('Печатная машинка выключена.'));
+}
+
+function toggleSyncScroll() {
+  App.ui.syncScroll = !App.ui.syncScroll;
+  App.render(['main']);
+  notify(App.ui.syncScroll ? t('Синхронная прокрутка включена.') : t('Синхронная прокрутка выключена.'));
+}
+
 function runCommand(action) {
   switch (action) {
     case 'open': openFiles(); break;
     case 'openFolder': openFolders(); break;
     case 'newFile': newFile(); break;
-    case 'closeTab': if (App.current) App.close(App.current.id); break;
+    case 'dailyNote': createDailyNote(); break;
+    case 'fromTemplate': openTemplateDialog(); break;
+    case 'closeTab': if (App.current && !App.isPinned(App.current.id)) App.close(App.current.id); break;
     case 'closeWindow': closeWindow(); break;
     case 'settings': openSettings(); break;
     case 'find': App.showFind(); break;
     case 'replace': if (App.documents.length) { App.isReplaceVisible = true; App.showFind(); } break;
     case 'searchLibrary': openLibrarySearch(); break;
+    case 'goToLine': openGoToLine(); break;
     case 'exportHtml': exportCurrent('html'); break;
     case 'exportPdf': exportCurrent('pdf'); break;
     case 'print': if (App.current) window.print(); break;
@@ -689,6 +779,9 @@ function runCommand(action) {
     case 'nextTab': App.cycleTab(1); break;
     case 'prevTab': App.cycleTab(-1); break;
     case 'split': if (App.documents.length) App.toggleSplit(); break;
+    case 'toggleSyncScroll': toggleSyncScroll(); break;
+    case 'toggleFocus': toggleFocusMode(); break;
+    case 'toggleTypewriter': toggleTypewriter(); break;
     case 'modeReading': App.setMode('reading'); break;
     case 'modeSource': App.setMode('source'); break;
     case 'modeEdit': App.setMode('edit'); break;

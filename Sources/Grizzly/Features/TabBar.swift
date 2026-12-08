@@ -31,10 +31,11 @@ private struct TabItem: View {
     private var isFocused: Bool { state.current?.id == doc.id }
 
     var body: some View {
+        let pinned = state.isPinned(doc.id)
         HStack(spacing: 6) {
-            Image(systemName: doc.type.symbol)
+            Image(systemName: pinned ? "pin.fill" : doc.type.symbol)
                 .font(AppFont.caption)
-                .foregroundColor(theme.secondary)
+                .foregroundColor(pinned ? theme.accent : theme.secondary)
             Text(doc.name)
                 .font(AppFont.callout)
                 .lineLimit(1)
@@ -49,13 +50,15 @@ private struct TabItem: View {
                     .foregroundColor(theme.accent)
                     .help("Показан в правой панели")
             }
-            Button { state.close(doc.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+            if !pinned {
+                Button { state.close(doc.id) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(HoverButtonStyle(size: .compact))
+                .frame(width: 20)
+                .opacity(hovering || isFocused ? 1 : 0)
+                .help("Закрыть вкладку")
             }
-            .buttonStyle(HoverButtonStyle(size: .compact))
-            .frame(width: 20)
-            .opacity(hovering || isFocused ? 1 : 0)
-            .help("Закрыть вкладку")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -68,9 +71,10 @@ private struct TabItem: View {
             state.selectTab(doc.id, inRight: NSEvent.modifierFlags.contains(.option))
         }
         .contextMenu {
+            Button(pinned ? "Открепить вкладку" : "Закрепить вкладку") { state.togglePin(doc.id) }
             Button("Открыть справа") { state.selectTab(doc.id, inRight: true) }
             Divider()
-            Button("Закрыть") { state.close(doc.id) }
+            Button("Закрыть") { state.close(doc.id) }.disabled(pinned)
             Button("Закрыть остальные") { state.closeOthers(keeping: doc.id) }
                 .disabled(state.documents.count < 2)
         }
