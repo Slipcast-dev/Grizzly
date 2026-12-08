@@ -1,7 +1,7 @@
 {
   "name": "grizzly",
   "productName": "Grizzly",
-  "version": "3.0.1",
+  "version": "4.0.0",
   "codename": "Forest",
   "description": "Reader for Markdown and text files (Windows & Linux Electron port of Grizzly)",
   "homepage": "https://github.com/Slipcast-dev/Grizzly",
@@ -15,7 +15,7 @@
     "start": "electron .",
     "strings": "node scripts/gen-strings.js",
     "dist": "electron-builder --win portable --x64",
-    "dist:linux": "electron-builder --linux AppImage deb --x64"
+    "dist:linux": "electron-builder --linux AppImage deb --x64 -c.extraMetadata.version=1.0.0 -c.linux.artifactName='Grizzly-1.0.0-${arch}.${ext}'"
   },
   "build": {
     "appId": "app.grizzly.windows",

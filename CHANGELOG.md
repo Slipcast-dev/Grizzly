@@ -3,6 +3,34 @@
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [4.0.0] - 2026-12-08 — Forest
+
+> Major release **4.0.0 Forest** for macOS and Windows, accompanied by the inaugural **Grizzly Linux 1.0.0** release (`AppImage` and `.deb` for x64).
+
+### Added
+- **Linux 1.0.0 release (`linux-v1.0.0`)**: official x64 `AppImage` (`Grizzly-1.0.0-x86_64.AppImage`) and Debian/Ubuntu `.deb` (`Grizzly-1.0.0-amd64.deb`) packages, desktop entry integration, and Linux `.AppImage` update discovery.
+- **Full-text library search** (`⌘⇧F` / `Ctrl+Shift+F`, macOS & Windows/Linux): search across all files in the virtual library with match snippets and jump-to-line (`SearchEngine.swift`, `LibrarySearchView.swift`, `file:searchInFiles`).
+- **Markdown extras**: callouts (`> [!NOTE/TIP/WARNING/IMPORTANT/CAUTION]`), YAML frontmatter metadata card & `tags:` indexing, `[[wikilinks]]` with autocomplete and **Backlinks**, clickable footnotes (`[^1]`), and one-click **Copy** buttons with language badges on code blocks.
+- **Productivity & writing modes**: **Go to Line** (`⌘L` / `Ctrl+L`), **Focus Mode**, **Typewriter scrolling**, **Sync Scroll** in split view, **Pinned tabs** (`Pin`), **Templates & Daily Note**, **Print** (`⌘P` / `Ctrl+P`), and **Copy as HTML / Rich Text**.
+- **Compare two open files**: side-by-side line diff between any two open tabs using the new Myers `O((N+M)D)` diff engine.
+- **CSV / TSV sorting & filtering**: non-destructive column sorting and live row filtering in both macOS (`CSVTableView.swift`) and Electron.
+- **Log Tail mode**: `Tail` toggle in the status bar for `.log` files that auto-scrolls to the newest line on updates.
+- **Electron feature parity**: Markdown formatting toolbar in Edit mode and dynamic **Smart Folders** by `#tag` and file type.
+
+### Changed
+- **Performance & architecture**:
+  - Async file I/O (`fs.promises`) in Electron main process and `fileio.js`.
+  - Event-driven OS file watching (`DispatchSource` in `FileWatcher.swift` on macOS, `fs.watch` in Electron) replacing aggressive disk polling.
+  - Windowed virtual scrolling (`>2000` rows) in Electron source/CSV views and cached `wordCount` on macOS.
+  - Myers `O((N+M)D)` diff algorithm in `LineDiff.swift` and `core.js`.
+  - Modularized Electron UI (`ui-helpers.js`, `ui-sidebar.js`, `ui.js`, `ui-dialogs.js`) and extracted `AppState+Recovery.swift`.
+- **UI & accessibility polish**: keyboard navigation (`↑/↓/Enter/Esc`) and ARIA attributes in dialogs, click-away backdrops on macOS overlays, richer status bar (`LF`/`CRLF`, reading time, live `Ln/Col`), wheel horizontal scrolling on the tab bar, and recent files in the empty state.
+
+### Fixed
+- **Markdown table alignment** (macOS & Windows/Linux): fixed column skewing in `LiveStyler.swift` (uniform regular pipe font, empty cells `||`, trailing hidden marks, subpixel threshold), `MarkdownParser.swift`, `RichFormat.swift`, `core.js`, and CSS table layout.
+- **Electron CSS variables**: fixed undefined theme variables (`--line`, `--secondary`, `--text`, `--codebg`, `--mono-font`) across modals and panels.
+- **CI & test coverage**: added shared cross-platform test vectors (`tests/fixtures/core-vectors.json`), localization sync checks (`tests/i18n.test.cjs`), hardened Electron smoke test (`xvfb-run` in CI).
+
 ## [3.0.1] - 2026-12-01 — Forest
 
 > Security, data-safety and reliability update in the **3.x «Forest»** line for both macOS and Windows, plus consolidated project documentation.
