@@ -130,6 +130,7 @@ function openPalette() {
     }
   }
   cmd(t('Настройки…'), () => openSettings());
+  cmd(t('FAQ'), () => openFaq());
   for (const d of App.documents) items.push({ title: d.name, detail: t('Открытая вкладка'), run: () => App.selectTab(d.id) });
   for (const f of Library.data.files) items.push({ title: f.name, detail: f.path, run: () => App.open([f.path]) });
 
@@ -873,7 +874,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (document.querySelector('.modal-preview')) { closeQuickLook(); return; }
   if (Menus.el || Popover.el) { Menus.close(); Popover.close(); return; }
-  const overlay = document.querySelector('.modal-lib-search, .modal-smart, .modal-palette');
+  const overlay = document.querySelector('.modal-lib-search, .modal-smart, .modal-palette, .modal-faq');
   if (overlay) { overlay.remove(); return; }
   const settings = document.querySelector('.modal-settings');
   if (settings) { settings.remove(); settingsRefresh = null; return; }

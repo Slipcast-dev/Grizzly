@@ -7,7 +7,6 @@ struct PaneView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var prefs: Preferences
     @Environment(\.theme) private var theme
-    @Environment(\.surfaceOpacity) private var surface
 
     var body: some View {
         let doc = state.doc(in: pane)
@@ -23,7 +22,7 @@ struct PaneView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.background.opacity(surface))
+        .background(theme.background)
         .simultaneousGesture(TapGesture().onEnded { state.focus(pane) })
     }
 

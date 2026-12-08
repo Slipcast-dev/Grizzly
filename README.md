@@ -68,8 +68,7 @@ Get macOS and Windows builds from the **[latest release](https://github.com/Slip
 - **Tabs (with Pin tab)** and **two files side by side**.
 - **Virtual library & Smart folders** — folders, favorites, and dynamic smart folders by `#tag` and file type on macOS, Windows, and Linux; history of recent files survives removing a file from the sidebar.
 - **Live reload** — kernel file-system watching (`DispatchSource` / `fs.watch`) detects external edits immediately.
-- **7 themes** (Xcode, GitHub, Solarized, Dracula, Monokai, Nord, One Dark), light / dark / follow system, the glass effect of macOS with separate
-  transparency for the sidebar, tabs and document, 16 built-in fonts (Cyrillic included) and a font and size of its own for the interface.
+- **7 themes** (Xcode, GitHub, Solarized, Dracula, Monokai, Nord, One Dark), light / dark / follow system, 16 built-in fonts (Cyrillic included) and a font and size of its own for the interface.
 - **Look inside** (macOS) — a quick listing of the contents of folders, archives (zip, tar, 7z, rar …) and disk images (dmg, iso) without opening or unpacking them.
 - **Quick Look in Finder** (macOS) — press Space on Markdown, YAML, CSV or log files to preview them without opening Grizzly.
 - **Default app picker** (macOS) — Settings → File types makes Grizzly the default app for chosen extensions.

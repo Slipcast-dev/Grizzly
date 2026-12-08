@@ -38,6 +38,7 @@ function buildSidebarFrame() {
     h('div', { class: 'side-seg', id: 'side-seg' }),
     h('div', { id: 'side-list', class: 'side-list' }),
     h('div', { id: 'tag-panel', class: 'tag-panel' }),
+    h('div', { id: 'side-footer', class: 'side-footer' }),
   );
   const list = $('side-list');
   list.addEventListener('dragover', (e) => {
@@ -63,6 +64,23 @@ function openCreateMenu(anchor) {
   ]);
 }
 
+function renderSidebarFooter() {
+  const footer = $('side-footer');
+  if (!footer) return;
+  footer.replaceChildren(
+    h('button', {
+      class: 'side-foot-btn',
+      title: t('Настройки (⌘,)'),
+      onclick: () => openSettings(),
+    }, icon('gear', 15), h('span', { class: 'ellipsis' }, t('Настройки'))),
+    h('button', {
+      class: 'side-foot-btn',
+      title: t('Справка и FAQ'),
+      onclick: () => openFaq(),
+    }, icon('help', 15), h('span', { class: 'ellipsis' }, t('FAQ'))),
+  );
+}
+
 function renderSidebar() {
   const seg = $('side-seg');
   seg.replaceChildren(...SECTIONS.map((s) => h('button', {
@@ -71,6 +89,7 @@ function renderSidebar() {
   }, s.title())));
   renderSidebarList();
   renderTagPanel();
+  renderSidebarFooter();
 }
 
 // ---- Tags ----------------------------------------------------------------------

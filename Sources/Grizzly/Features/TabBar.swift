@@ -3,7 +3,6 @@ import SwiftUI
 struct TabBar: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.theme) private var theme
-    @Environment(\.tabsOpacity) private var surface
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -14,7 +13,7 @@ struct TabBar: View {
             .padding(.top, 4)
         }
         .frame(height: 34)
-        .background(theme.codeBackground.opacity(0.7 * surface))
+        .background(theme.codeBackground.opacity(0.7))
         .overlay(alignment: .bottom) { Divider() }
     }
 }
@@ -23,7 +22,6 @@ private struct TabItem: View {
     let doc: Document
     @EnvironmentObject private var state: AppState
     @Environment(\.theme) private var theme
-    @Environment(\.tabsOpacity) private var surface
     @State private var hovering = false
 
     private var isLeft: Bool { state.selection == doc.id }
@@ -81,8 +79,8 @@ private struct TabItem: View {
     }
 
     private var fill: Color {
-        if isFocused { return theme.background.opacity(surface) }
-        if isLeft || isRight { return theme.background.opacity(0.55 * surface) }
+        if isFocused { return theme.background }
+        if isLeft || isRight { return theme.background.opacity(0.55) }
         return hovering ? Color.primary.opacity(0.07) : .clear
     }
 }

@@ -72,7 +72,7 @@ struct SettingsView: View {
         }
         .environment(\.theme, theme)
         .environment(\.font, AppFont.body)
-        .frame(minWidth: 640, idealWidth: 780, maxWidth: .infinity, minHeight: 420, idealHeight: 580, maxHeight: .infinity)
+        .frame(width: 720, height: 520)
         .background(SettingsWindowConfigurator())
     }
 
@@ -92,14 +92,6 @@ struct SettingsView: View {
                     ForEach(ThemeSet.all) { set in tile(set) }
                 }
                 Text("Dracula и Monokai всегда тёмные.")
-                    .font(AppFont.caption).foregroundColor(.secondary)
-            }
-            card("Эффект стекла") {
-                Toggle("Прозрачное окно с размытием, как в macOS", isOn: $settings.glassEnabled)
-                glassRow("Боковая панель", $settings.glassSidebar)
-                glassRow("Вкладки", $settings.glassTabs)
-                glassRow("Документ", $settings.glassAmount)
-                Text("Сквозь фон окна проступает рабочий стол; у боковой панели, вкладок и документа своя прозрачность. Чем выше значение, тем слабее фон; если текст читается плохо, уменьшите его или выключите эффект.")
                     .font(AppFont.caption).foregroundColor(.secondary)
             }
             card("Шрифт интерфейса") {
@@ -226,14 +218,6 @@ struct SettingsView: View {
         .disabled(!settings.syntaxEnabled)
     }
 
-    private func glassRow(_ title: LocalizedStringKey, _ value: Binding<Double>) -> some View {
-        row(title) {
-            Slider(value: value, in: 0...1)
-            Text("\(Int(value.wrappedValue * 100))%").monospacedDigit().frame(width: 48, alignment: .trailing)
-        }
-        .disabled(!settings.glassEnabled)
-    }
-
     private func card<C: View>(_ title: LocalizedStringKey, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(AppFont.headline)
@@ -316,15 +300,18 @@ private struct TileButtonStyle: ButtonStyle {
     }
 }
 
-/// Makes sure the Settings window can be dragged larger and smaller in both directions.
+/// Opens the Settings window at a compact, fitted size centered on screen (never fullscreen).
 private struct SettingsWindowConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         DispatchQueue.main.async {
             guard let window = view.window else { return }
-            window.styleMask.insert(.resizable)
-            window.minSize = NSSize(width: 640, height: 420)
-            window.setFrameAutosaveName("GrizzlySettingsWindow")
+            window.collectionBehavior.remove(.fullScreenPrimary)
+            window.collectionBehavior.insert(.fullScreenNone)
+            window.standardWindowButton(.zoomButton)?.isEnabled = false
+            window.styleMask.remove(.resizable)
+            window.setContentSize(NSSize(width: 720, height: 520))
+            window.center()
         }
         return view
     }

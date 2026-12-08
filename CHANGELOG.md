@@ -108,10 +108,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.4.1] - 2026-11-02
 
-> The fixes and the glass settings are in the **macOS** app. The Windows build is version-aligned and unchanged.
-
-### Changed
-- **Glass effect** (macOS): the sidebar, the tab bar and the document now have their own transparency sliders (*Settings → Appearance*), instead of one slider for everything. The material picker (Window, Sidebar, Dark Glass) is gone: the blur is always the standard window material. The sidebar slider at 100% keeps the system look and makes the sidebar denser as it goes down. The tab bar starts from your previous transparency.
+> The fixes are in the **macOS** app. The Windows build is version-aligned and unchanged.
 
 ### Fixed
 - **Themes** (macOS): Light, Dark and *Same as system* now change the whole app (sidebar, toolbar, Settings and panels), not only the document area, so nothing stays in the previous scheme; *Same as system* follows the system switch, also the automatic one.
@@ -143,7 +140,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 - **Open a folder**: the *Open* dialog accepts folders; the folder appears in the sidebar with its supported files.
 - **Fonts**: 16 popular families with Cyrillic come with the app (PT Sans, PT Serif, Inter, Roboto, Open Sans, Lato, Montserrat, Source Sans 3, Fira Sans, IBM Plex Sans / Serif, Lora, Playfair Display, JetBrains Mono, Fira Code, Source Code Pro; SIL Open Font License) and appear in *Settings → Text*.
 - **Several folders and files at once** in the sidebar: ⌘-click and ⇧-click pick rows, and the right-click menu, drag and drop and the Delete key then act on all of them (move into a folder, update from disk, open, expand or collapse, remove). Removing asks once for the whole selection.
-- **Glass effect** (macOS): the window is see-through and blurs what is behind it, like system apps. *Settings → Appearance* has a switch to turn it off, a transparency slider (0–100%) and a choice of material (Window, Sidebar, Dark Glass). On by default at 35%.
 - **Interface font**: *Settings → Appearance* sets the font and the size (10–20 pt) of the sidebar, tabs, panels and settings. Menus of macOS and the window title stay in the system font.
 - The **Tags** section of the sidebar can be folded and its height changed by dragging its upper edge.
 - A **Settings button** (gear) at the right end of the toolbar.

@@ -127,6 +127,7 @@ final class AppState: ObservableObject {
     }
     @Published var paletteVisible = false
     @Published var librarySearchVisible = false
+    @Published var faqVisible = false
     @Published var replaceText = ""
     @Published var isReplaceVisible = false
     @Published private(set) var matches: [SearchMatch] = []

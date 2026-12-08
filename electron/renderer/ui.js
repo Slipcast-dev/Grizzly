@@ -33,7 +33,6 @@ function renderToolbar() {
       bmBtn,
       h('button', { class: 'tb text', title: t('Уменьшить текст'), onclick: () => Prefs.resizeFont(-1) }, 'A−'),
       h('button', { class: 'tb text big', title: t('Увеличить текст'), onclick: () => Prefs.resizeFont(1) }, 'A+'),
-      btn('gear', t('Настройки'), () => openSettings()),
       // Rightmost: the system emoji picker, for the text being edited.
       h('button', {
         class: 'tb text emoji-btn', title: t('Эмодзи и символы (Win+.)'), disabled: App.mode !== 'edit' || noDocs,

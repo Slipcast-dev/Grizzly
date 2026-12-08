@@ -106,6 +106,34 @@ struct SidebarView: View {
             .onDeleteCommand { deleteSelection(selection) }
 
             TagPanel()
+
+            Divider()
+
+            VStack(spacing: 2) {
+                Button { SettingsOpener.show() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "gearshape").frame(width: 16)
+                        Text("Настройки").lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .buttonStyle(HoverButtonStyle(size: .row))
+                .help("Настройки (⌘,)")
+
+                Button { state.faqVisible = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "questionmark.circle").frame(width: 16)
+                        Text("FAQ").lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                }
+                .buttonStyle(HoverButtonStyle(size: .row))
+                .help("Справка и FAQ")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
         }
         .onChange(of: selection) { picked in
             // One file picked: it opens. Several rows picked: they wait for a command (move, delete, update ...).
