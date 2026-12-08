@@ -390,8 +390,16 @@ function lineEndingLabel(doc) {
 function statusBar(doc) {
   const mins = PROSE.includes(doc.type) && doc.wordCount >= 100 ? Math.max(1, Math.round(doc.wordCount / 200)) : 0;
   const readPart = mins ? ` · ${t('~%d мин', mins)}` : '';
+  const tailBtn = doc.type === 'log'
+    ? h('button', {
+      class: 'tail-chip' + (App.tailDocs.has(doc.id) ? ' on' : ''),
+      title: t('Автопрокрутка вниз при обновлении лога'),
+      onclick: () => App.toggleTail(doc.id),
+    }, 'Tail')
+    : null;
   return h('div', { class: 'status', dataset: { doc: doc.id } },
     h('span', null, `${TYPE_TITLES[doc.type]} · ${doc.encoding} · ${lineEndingLabel(doc)}`),
+    tailBtn,
     h('span', { class: 'status-cursor' }, ''),
     h('span', null, t('%lld строк · %lld слов', doc.lines.length, doc.wordCount) + readPart));
 }
@@ -794,31 +802,82 @@ function sourceView(doc, scroller, size, hl, upTo) {
   return box;
 }
 
+const csvState = new Map(); // doc.id -> { sortCol: null|number, asc: boolean, filter: string }
+
 function csvView(doc, scroller, size, hl, upTo) {
   const table = doc.csv;
   const charWidth = size * 0.62;
+  const st = csvState.get(doc.id) || { sortCol: null, asc: true, filter: '' };
+  csvState.set(doc.id, st);
+
   const box = h('div', { class: 'csv' });
   box.style.fontSize = size + 'px';
   const q = hl ? hl.query : '';
-  const makeRow = (index) => {
+
+  const makeRow = (index, isHeader) => {
     const row = table.rows[index];
     const hits = q ? Searcher.ranges(q, row.line).map((r) => r[1]) : [];
-    const el = h('div', { class: 'csv-row' + (index === 0 ? ' head' : index % 2 === 0 ? ' alt' : ''), dataset: { unit: index } });
+    const el = h('div', { class: 'csv-row' + (isHeader ? ' head' : index % 2 === 0 ? ' alt' : ''), dataset: { unit: index } });
     table.widths.forEach((width, col) => {
       const text = col < row.cells.length ? row.cells[col] : '';
       const offset = col < row.starts.length ? hits.filter((e) => e <= row.starts[col]).length : 0;
-      const cell = h('div', { class: 'csv-cell' }, text || ' ');
+      const arrow = isHeader && st.sortCol === col ? (st.asc ? ' ▲' : ' ▼') : '';
+      const cell = h('div', {
+        class: 'csv-cell' + (isHeader ? ' sortable' : ''),
+        onclick: isHeader ? () => {
+          if (st.sortCol === col) {
+            if (st.asc) st.asc = false;
+            else { st.sortCol = null; st.asc = true; }
+          } else {
+            st.sortCol = col;
+            st.asc = true;
+          }
+          App.render(['main']);
+        } : null,
+      }, (text || ' ') + arrow);
       cell.style.width = width * charWidth + 8 + 'px';
-      Searcher.paint(cell, hl, index, offset);
+      if (!isHeader) Searcher.paint(cell, hl, index, offset);
       el.append(cell);
     });
     return el;
   };
+
   if (table.rows.length > 0) {
-    box.append(makeRow(0));
+    const totalBody = Math.max(0, table.rows.length - 1);
+    let indices = [];
+    const needle = st.filter.trim().toLowerCase();
+    for (let i = 1; i < table.rows.length; i++) {
+      if (!needle || table.rows[i].line.toLowerCase().includes(needle)) indices.push(i);
+    }
+    if (st.sortCol != null) {
+      const col = st.sortCol;
+      const dir = st.asc ? 1 : -1;
+      indices.sort((ia, ib) => {
+        const a = (table.rows[ia].cells[col] || '').trim();
+        const b = (table.rows[ib].cells[col] || '').trim();
+        const na = Number(a), nb = Number(b);
+        if (a !== '' && b !== '' && !Number.isNaN(na) && !Number.isNaN(nb)) return (na - nb) * dir;
+        return collator.compare(a, b) * dir;
+      });
+    }
+
+    const filterInput = h('input', {
+      type: 'text',
+      class: 'csv-filter-in',
+      value: st.filter,
+      placeholder: t('Фильтр строк CSV…'),
+      oninput: (e) => { st.filter = e.target.value; App.render(['main']); },
+    });
+    const countLabel = h('span', { class: 'muted small' }, `${indices.length} / ${totalBody}`);
+    const clearBtn = st.filter || st.sortCol != null
+      ? h('button', { class: 'plain small', onclick: () => { st.filter = ''; st.sortCol = null; st.asc = true; App.render(['main']); } }, t('Сбросить'))
+      : null;
+    box.append(h('div', { class: 'csv-tools' }, filterInput, countLabel, clearBtn));
+
+    box.append(makeRow(0, true));
     const body = h('div', { class: 'csv-body' });
     box.append(body);
-    fillRows(body, scroller, Math.max(0, table.rows.length - 1), (i) => makeRow(i + 1), Math.max(0, upTo - 1), Math.round(size * 1.9));
+    fillRows(body, scroller, indices.length, (k) => makeRow(indices[k], false), Math.max(0, upTo - 1), Math.round(size * 1.9));
   }
   return box;
 }

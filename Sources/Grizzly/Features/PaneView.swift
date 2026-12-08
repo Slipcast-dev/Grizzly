@@ -147,6 +147,7 @@ struct PaneView: View {
 
 struct StatusBar: View {
     let document: Document
+    @EnvironmentObject private var state: AppState
     @Environment(\.theme) private var theme
 
     private var lineEndingLabel: String {
@@ -164,8 +165,19 @@ struct StatusBar: View {
     }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 8) {
             Text("\(document.type.title) · \(document.encoding) · \(lineEndingLabel)")
+            if document.type == .log {
+                let on = state.tailDocs.contains(document.id)
+                Button("Tail") { state.toggleTail(document.id) }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(on ? theme.accent : Color.clear))
+                    .overlay(Capsule().stroke(on ? theme.accent : theme.rule))
+                    .foregroundColor(on ? .white : theme.secondary)
+                    .help(L("Автопрокрутка вниз при обновлении лога"))
+            }
             Spacer()
             if readingMinutes > 0 {
                 Text("\(document.lines.count) строк · \(document.wordCount) слов · \(L("~%d мин", readingMinutes))")
