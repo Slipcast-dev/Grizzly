@@ -96,4 +96,22 @@ extension AppState {
             self?.notify(L("Экспортировано: %@", url.lastPathComponent), symbol: "square.and.arrow.up")
         }
     }
+
+    /// Copies the current document as rendered HTML + plain text to the system pasteboard.
+    func copyAsHTML() {
+        guard let doc = current else { return }
+        let body = text(for: doc)
+        let html = DocumentExport.html(title: doc.name, url: doc.url, type: doc.type, text: body)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(html, forType: .html)
+        pb.setString(body, forType: .string)
+        notify(L("Скопировано как HTML."), symbol: "doc.on.doc")
+    }
+
+    /// Prints the active view using the standard macOS print panel.
+    func printCurrent() {
+        guard current != nil else { return }
+        NSApp.sendAction(#selector(NSView.printView(_:)), to: nil, from: nil)
+    }
 }

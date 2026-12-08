@@ -195,6 +195,7 @@ function buildMenu() {
         { type: 'separator' },
         item('Экспорт в HTML…', 'exportHtml'),
         item('Экспорт в PDF…', 'exportPdf'),
+        item('Печать…', 'print', 'CmdOrCtrl+P'),
         { type: 'separator' },
         item('Палитра команд…', 'palette', 'CmdOrCtrl+Shift+P'),
         item('Настройки…', 'settings', 'CmdOrCtrl+,'),
@@ -206,7 +207,7 @@ function buildMenu() {
       label: T('Правка'),
       submenu: [
         { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+        { role: 'cut' }, { role: 'copy' }, item('Копировать как HTML', 'copyHtml'), { role: 'paste' }, { role: 'selectAll' },
       ],
     },
     {

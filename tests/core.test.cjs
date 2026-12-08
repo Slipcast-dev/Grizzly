@@ -314,3 +314,16 @@ test('Myers diff handles large 5000-line files with small edits accurately', () 
   assert.strictEqual(merged.lines[10], 'line-10-mine');
   assert.strictEqual(merged.lines[4990], 'line-4990-theirs');
 });
+
+test('callouts and footnotes parse cleanly in Markdown', () => {
+  const blocks = api.MarkdownParser.parse([
+    '> [!WARNING]',
+    '> Watch out for edge cases[^1].',
+    '',
+    '[^1]: Details at the bottom.',
+  ]);
+  assert.strictEqual(blocks[0].type, 'callout');
+  assert.strictEqual(blocks[0].kind, 'WARNING');
+  assert.strictEqual(blocks[1].type, 'footnote');
+  assert.strictEqual(blocks[1].id, '1');
+});

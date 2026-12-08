@@ -95,6 +95,16 @@ enum HTMLRenderer {
         case .numbered(let items): out += "<ol>" + items.map { "<li>\(inline($0))</li>" }.joined() + "</ol>"
         case .code(_, let body): out += "<pre><code>\(escape(body))</code></pre>"
         case .quote(let text): out += "<blockquote>\(inline(text))</blockquote>"
+        case .callout(let kind, let body):
+            let color: String
+            switch kind {
+            case "TIP": color = "#1a7f37"
+            case "WARNING": color = "#9a6700"
+            case "IMPORTANT": color = "#8250df"
+            case "CAUTION": color = "#cf222e"
+            default: color = "#0969da"
+            }
+            out += "<div style=\"border-left:4px solid \(color);padding:8px 12px;margin:10px 0;background:rgba(128,128,128,.07);border-radius:0 6px 6px 0\"><div style=\"font-weight:600;color:\(color);margin-bottom:4px\">\(escape(kind))</div><div>\(inline(body))</div></div>"
         case .rule: out += "<hr>"
         case .table(let header, let rows):
             out += "<table><tr>" + header.map { "<th>\(inline($0))</th>" }.joined() + "</tr>"
@@ -118,6 +128,7 @@ enum HTMLRenderer {
             ("\\*\\*([^*]+)\\*\\*", "<strong>$1</strong>"),
             ("(?<![*\\w])\\*([^*\\n]+)\\*(?!\\w)", "<em>$1</em>"),
             ("~~([^~]+)~~", "<s>$1</s>"),
+            ("\\[\\^([^\\]\\s]+)\\]", "<sup>[$1]</sup>"),
             ("\\[\\[([^\\[\\]|]+)\\|([^\\[\\]]+)\\]\\]", "<span style=\"text-decoration:underline;opacity:.85\">$2</span>"),
             ("\\[\\[([^\\[\\]|]+)\\]\\]", "<span style=\"text-decoration:underline;opacity:.85\">$1</span>"),
             // The tags were escaped above; the few Grizzly writes itself are turned back.

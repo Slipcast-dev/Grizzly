@@ -31,6 +31,8 @@ struct CommandPalette: View {
             cmd(L("Найти и заменить…"), "arrow.left.arrow.right") { state.isReplaceVisible = true; state.showFind() }
             cmd(L("Экспорт в HTML…"), "chevron.left.forwardslash.chevron.right") { state.exportHTML() }
             cmd(L("Экспорт в PDF…"), "doc.richtext") { state.exportPDF() }
+            cmd(L("Копировать как HTML"), "doc.on.doc") { state.copyAsHTML() }
+            cmd(L("Печать…"), "printer") { state.printCurrent() }
             cmd(L("Закрыть вкладку"), "xmark") { state.close(doc.id) }
             cmd(L("Режим «Пользователь»"), "person") { state.mode = .user }
             cmd(L("Режим «Разработчик»"), "hammer") { state.mode = .developer }
