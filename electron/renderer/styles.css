@@ -462,3 +462,56 @@ a.wikilink:hover { text-decoration-style: solid; }
   border: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; cursor: pointer;
 }
 .empty-recent-btn:hover { background: var(--hover); }
+
+/* ---- Callouts, code copy header, footnotes, print ---- */
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--codebg) 85%, var(--text) 5%);
+  border-radius: 8px 8px 0 0;
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.blk.code pre { border-radius: 0 0 8px 8px; }
+.code-lang { text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+.code-copy {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.code-copy:hover { background: var(--hover); }
+
+.blk.callout {
+  border-left: 4px solid var(--accent);
+  background: color-mix(in srgb, var(--codebg) 75%, transparent);
+  border-radius: 0 8px 8px 0;
+  padding: 10px 14px;
+}
+.callout-title { font-weight: 700; font-size: 0.85em; letter-spacing: 0.04em; margin-bottom: 4px; color: var(--accent); }
+.callout-tip { border-left-color: var(--success); }
+.callout-tip .callout-title { color: var(--success); }
+.callout-warning { border-left-color: var(--warning); }
+.callout-warning .callout-title { color: var(--warning); }
+.callout-important { border-left-color: #8250df; }
+.callout-important .callout-title { color: #8250df; }
+.callout-caution { border-left-color: var(--error); }
+.callout-caution .callout-title { color: var(--error); }
+
+a.fn-ref { color: var(--accent); cursor: pointer; text-decoration: none; font-size: 0.82em; padding: 0 2px; }
+a.fn-ref:hover { text-decoration: underline; }
+.blk.footnote { display: flex; gap: 8px; font-size: 0.9em; color: var(--secondary); padding-top: 4px; border-top: 1px dashed var(--line); }
+.fn-id { font-weight: 600; color: var(--accent); }
+
+@media print {
+  #sidebar, #resizer, #toolbar, #tabs, #findbar, .status, .format-bar, .code-copy, .banner, #overlay-root { display: none !important; }
+  #app { display: block !important; height: auto !important; }
+  #detail, #main, #panes, .pane, .scroll { display: block !important; height: auto !important; overflow: visible !important; }
+  body { background: #fff !important; color: #111 !important; overflow: visible !important; }
+}

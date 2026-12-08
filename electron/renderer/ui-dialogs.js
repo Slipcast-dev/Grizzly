@@ -69,6 +69,29 @@ async function exportCurrent(kind) {
   else if (result.code !== 'ECANCEL') App.fail(t('Не удалось сохранить «%@».', doc.name));
 }
 
+async function copyCurrentAsHtml() {
+  const doc = App.current;
+  if (!doc) return;
+  const text = App.textFor(doc);
+  const html = buildExportHtml(doc, text);
+  try {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        }),
+      ]);
+    } else {
+      await navigator.clipboard.writeText(html);
+    }
+    notify(t('Скопировано как HTML.'));
+  } catch {
+    await navigator.clipboard.writeText(html);
+    notify(t('Скопировано как HTML.'));
+  }
+}
+
 // ---- Command palette ---------------------------------------------------------
 
 /** Ctrl+Shift+P: one list for commands, open tabs, the headings of the open file and the files of the sidebar. */
@@ -87,6 +110,8 @@ function openPalette() {
     cmd(t('Найти и заменить…'), () => { App.isReplaceVisible = true; App.showFind(); });
     cmd(t('Экспорт в HTML…'), () => exportCurrent('html'));
     cmd(t('Экспорт в PDF…'), () => exportCurrent('pdf'));
+    cmd(t('Печать…'), () => window.print());
+    cmd(t('Копировать как HTML'), () => copyCurrentAsHtml());
     cmd(t('Закрыть вкладку'), () => App.close(doc.id));
     cmd(t('Режим чтения'), () => App.setMode('reading'));
     cmd(t('Исходник'), () => App.setMode('source'));
@@ -656,6 +681,8 @@ function runCommand(action) {
     case 'searchLibrary': openLibrarySearch(); break;
     case 'exportHtml': exportCurrent('html'); break;
     case 'exportPdf': exportCurrent('pdf'); break;
+    case 'print': if (App.current) window.print(); break;
+    case 'copyHtml': copyCurrentAsHtml(); break;
     case 'palette': openPalette(); break;
     case 'findNext': App.stepMatch(1); break;
     case 'findPrev': App.stepMatch(-1); break;

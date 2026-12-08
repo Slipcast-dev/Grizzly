@@ -24,6 +24,8 @@ indirect enum MDBlock {
     case tasks([MDTask])
     case code(String, String)
     case quote(String)
+    /// Callout quote: `> [!NOTE]`, `TIP`, `WARNING`, `IMPORTANT`, `CAUTION`.
+    case callout(kind: String, body: String)
     case rule
     case table(header: [String], rows: [[String]])
     /// Leading YAML frontmatter (`--- ... ---`) at the top of a Markdown file.
@@ -78,7 +80,12 @@ enum MarkdownParser {
                     if q.isEmpty { align = a }
                     q.append(content); i += 1
                 }
-                blocks.append(wrap(.quote(q.joined(separator: "\n")), align))
+                if let first = q.first, let kind = calloutKind(first) {
+                    let body = q.dropFirst().joined(separator: "\n")
+                    blocks.append(.callout(kind: kind, body: body))
+                } else {
+                    blocks.append(wrap(.quote(q.joined(separator: "\n")), align))
+                }
                 continue
             }
 
@@ -142,6 +149,13 @@ enum MarkdownParser {
         for ch in s { if ch == "#" { level += 1 } else { break } }
         guard (1...6).contains(level), s.dropFirst(level).first == " " else { return nil }
         return (level, s.dropFirst(level).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func calloutKind(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespaces).uppercased()
+        guard t.hasPrefix("[!"), t.hasSuffix("]") else { return nil }
+        let kind = String(t.dropFirst(2).dropLast())
+        return ["NOTE", "TIP", "WARNING", "IMPORTANT", "CAUTION"].contains(kind) ? kind : nil
     }
 
     private static func isRule(_ s: String) -> Bool {

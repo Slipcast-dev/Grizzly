@@ -135,6 +135,7 @@ func kinds(_ blocks: [MDBlock]) -> [String] {
         case .tasks: return "tasks"
         case .code: return "code"
         case .quote: return "quote"
+        case .callout: return "callout"
         case .rule: return "rule"
         case .table: return "table"
         case .frontmatter: return "frontmatter"

@@ -580,34 +580,48 @@ function editorView(doc, pane, size) {
   const redo = () => applyHistory(hst.redo, hst.undo);
   sync();
 
-  // Typing `#` or `#wo` lists the known tags under the caret; Up / Down choose, Enter or Tab inserts, Esc closes.
+  // Typing `#` lists tags; typing `[[` lists library notes for wikilinks. Up / Down choose, Enter or Tab inserts, Esc closes.
   const suggest = h('div', { class: 'tag-suggest', hidden: true });
   let items = [];
+  let suggestKind = 'tag';
   let chosen = 0;
   let from = 0;
   const closeSuggest = () => { suggest.hidden = true; items = []; };
-  const paintSuggest = () => suggest.replaceChildren(...items.map((tag, i) => h('div', {
+  const paintSuggest = () => suggest.replaceChildren(...items.map((item, i) => h('div', {
     class: 'ts-item' + (i === chosen ? ' on' : ''),
     onmousedown: (e) => { e.preventDefault(); chosen = i; acceptSuggest(); },
-  }, '#' + tag)));
+  }, suggestKind === 'wikilink' ? `[[${item}]]` : '#' + item)));
   const acceptSuggest = () => {
     if (!items.length) return;
-    const tag = items[chosen];
+    const item = items[chosen];
     area.setSelectionRange(from, area.selectionStart);
-    document.execCommand('insertText', false, tag);
+    document.execCommand('insertText', false, suggestKind === 'wikilink' ? item + ']]' : item);
     closeSuggest();
   };
   const updateSuggest = (ev) => {
     if (!PROSE.includes(doc.type) || /^delete/.test((ev && ev.inputType) || 'x') || area.selectionStart !== area.selectionEnd) { closeSuggest(); return; }
     const pos = area.selectionStart;
-    const m = new RegExp('(?<![\\p{L}\\p{N}_#&/=:])#([' + TAG_BODY + ']*)$', 'u').exec(area.value.slice(0, pos));
-    if (!m) { closeSuggest(); return; }
-    const typed = m[1].toLowerCase();
-    items = [...new Set([...Library.allTags, ...Library.extractTags(area.value)])]
-      .filter((x) => x.toLowerCase().startsWith(typed) && x.toLowerCase() !== typed)
-      .sort((a, b) => collator.compare(a, b)).slice(0, 8);
-    if (!items.length) { closeSuggest(); return; }
-    from = pos - typed.length;
+    const before = area.value.slice(0, pos);
+    const wm = /\[\[([^\[\]\n|]*)$/.exec(before);
+    if (wm && doc.type === 'markdown') {
+      const typed = wm[1].toLowerCase();
+      suggestKind = 'wikilink';
+      items = [...new Set(Library.data.files.map((f) => f.name.replace(/\.[^.]+$/, '')))]
+        .filter((x) => x.toLowerCase().includes(typed) && x.toLowerCase() !== typed)
+        .sort((a, b) => collator.compare(a, b)).slice(0, 8);
+      if (!items.length) { closeSuggest(); return; }
+      from = pos - wm[1].length;
+    } else {
+      const m = new RegExp('(?<![\\p{L}\\p{N}_#&/=:])#([' + TAG_BODY + ']*)$', 'u').exec(before);
+      if (!m) { closeSuggest(); return; }
+      const typed = m[1].toLowerCase();
+      suggestKind = 'tag';
+      items = [...new Set([...Library.allTags, ...Library.extractTags(area.value)])]
+        .filter((x) => x.toLowerCase().startsWith(typed) && x.toLowerCase() !== typed)
+        .sort((a, b) => collator.compare(a, b)).slice(0, 8);
+      if (!items.length) { closeSuggest(); return; }
+      from = pos - typed.length;
+    }
     chosen = 0;
     paintSuggest();
     suggest.hidden = false;
@@ -799,6 +813,13 @@ function markdownView(blocks, size, hl, doc) {
   };
 
   box.addEventListener('click', (e) => {
+    const fn = e.target.closest('a.fn-ref');
+    if (fn) {
+      e.preventDefault();
+      const target = box.querySelector(`.blk.footnote[data-fn="${CSS.escape(fn.dataset.fn)}"]`);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const wl = e.target.closest('a.wikilink');
     if (!wl) return;
     e.preventDefault();
@@ -840,15 +861,38 @@ function markdownView(blocks, size, hl, doc) {
         break;
       case 'code': {
         const lang = fenceType(block.lang);
+        const copyBtn = h('button', {
+          class: 'code-copy',
+          onclick: () => {
+            navigator.clipboard.writeText(block.code || '');
+            copyBtn.textContent = t('Скопировано');
+            setTimeout(() => { copyBtn.textContent = t('Копировать'); }, 1400);
+          },
+        }, t('Копировать'));
+        const head = h('div', { class: 'code-head' },
+          h('span', { class: 'code-lang' }, block.lang || ''),
+          copyBtn);
         const pre = h('pre', null, lang ? null : (block.code || ' '));
         if (lang) Syntax.renderBlock(block.code || ' ', lang, pre);
         Searcher.paint(pre, hl, unit, offsets[0]);
         paintTags(pre);
-        wrap.append(pre);
+        wrap.append(head, pre);
         break;
       }
       case 'quote':
         wrap.append(h('div', { class: 'bar' }), inline(h('div', { class: 'quote-text' }), block.text, unit, offsets[0]));
+        break;
+      case 'callout':
+        wrap.classList.add('callout-' + (block.kind || 'NOTE').toLowerCase());
+        wrap.append(
+          h('div', { class: 'callout-title' }, block.kind || 'NOTE'),
+          inline(h('div', { class: 'callout-body' }), block.text, unit, offsets[0]));
+        break;
+      case 'footnote':
+        wrap.dataset.fn = block.id;
+        wrap.append(
+          h('span', { class: 'fn-id' }, `[${block.id}]`),
+          inline(h('span', { class: 'fn-body' }), block.text, unit, offsets[0]));
         break;
       case 'rule': wrap.append(h('hr')); break;
       case 'table': {

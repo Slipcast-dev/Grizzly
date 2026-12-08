@@ -137,6 +137,19 @@ function parseInline(s) {
       }
     }
 
+    if (c === '[' && s[i + 1] === '^') {
+      const close = s.indexOf(']', i + 2);
+      if (close > i + 2) {
+        const id = s.slice(i + 2, close).trim();
+        if (id && !/\s/.test(id)) {
+          flush();
+          out.push({ t: 'footnoteRef', id, c: [{ t: 'text', v: id }] });
+          i = close + 1;
+          continue;
+        }
+      }
+    }
+
     if (c === '[' && s[i + 1] === '[') {
       const close = s.indexOf(']]', i + 2);
       if (close > i + 2) {
@@ -211,6 +224,16 @@ function inlineToDom(nodes, parent) {
       case 'strong': el = document.createElement('strong'); inlineToDom(n.c, el); break;
       case 'em': el = document.createElement('em'); inlineToDom(n.c, el); break;
       case 'del': el = document.createElement('del'); inlineToDom(n.c, el); break;
+      case 'footnoteRef':
+        el = document.createElement('sup');
+        {
+          const a = document.createElement('a');
+          a.className = 'fn-ref';
+          a.dataset.fn = n.id;
+          a.textContent = `[${n.id}]`;
+          el.appendChild(a);
+        }
+        break;
       case 'wikilink':
         el = document.createElement('a');
         el.className = 'wikilink';
@@ -412,7 +435,19 @@ const MarkdownParser = (() => {
           if (t.startsWith(' ')) t = t.slice(1);
           q.push(t); i++;
         }
-        blocks.push({ type: 'quote', text: q.join('\n') });
+        const mCallout = q.length && /^\[!(NOTE|TIP|WARNING|IMPORTANT|CAUTION)\]$/i.exec(q[0].trim());
+        if (mCallout) {
+          blocks.push({ type: 'callout', kind: mCallout[1].toUpperCase(), text: q.slice(1).join('\n') });
+        } else {
+          blocks.push({ type: 'quote', text: q.join('\n') });
+        }
+        continue;
+      }
+
+      const fnMatch = /^\[\^([^\s\]]+)\]:\s*(.*)$/.exec(trimmed);
+      if (fnMatch) {
+        blocks.push({ type: 'footnote', id: fnMatch[1], text: fnMatch[2] });
+        i++;
         continue;
       }
 
