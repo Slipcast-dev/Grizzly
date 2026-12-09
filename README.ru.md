@@ -72,7 +72,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 - **Заглянуть внутрь** (macOS) — быстрый просмотр содержимого папок, архивов (zip, tar, 7z, rar …) и образов дисков (dmg, iso) без открытия и распаковки.
 - **Быстрый просмотр в Finder** (macOS) — пробел на файле Markdown, YAML, CSV, лога, папке или архиве ZIP/TAR показывает содержимое без открытия Grizzly (для `.dmg`, `.7z` и `.rar` из-за песочницы Quick Look просмотр доступен внутри самого Grizzly).
 - **Выбор программы по умолчанию** (macOS) — Настройки → Типы файлов назначают Grizzly для нужных расширений.
-- Интерфейс на **русском и английском**.
+- **Встроенный FAQ и справка** — подробное руководство по разделам и категориям с поиском в левом нижнем углу боковой панели (под кнопкой **Настройки**), интерфейс на **русском и английском**.
 
 Поддерживаемые расширения: `md markdown mdown txt text log json yaml yml csv tsv xml html htm ini conf toml tex rtf` и исходный код: `py pyw swift c h cpp cc cxx hpp hh hxx cs js mjs cjs jsx ts tsx css scss php go rs java kt kts sql sh bash zsh rb`.
 

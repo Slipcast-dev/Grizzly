@@ -72,7 +72,7 @@ Get macOS and Windows builds from the **[latest release](https://github.com/Slip
 - **Look inside** (macOS) — a quick listing of the contents of folders, archives (zip, tar, 7z, rar …) and disk images (dmg, iso) without opening or unpacking them.
 - **Quick Look in Finder** (macOS) — press Space on Markdown, YAML, CSV, log files, folders, or ZIP/TAR archives to preview them without opening Grizzly (for `.dmg`, `.7z`, and `.rar`, open/drop the file in Grizzly due to the Quick Look sandbox).
 - **Default app picker** (macOS) — Settings → File types makes Grizzly the default app for chosen extensions.
-- **English and Russian** interface.
+- **Built-in FAQ & guide** — categorized, searchable reference in the bottom-left sidebar (below **Settings**) in **English and Russian**.
 
 Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml html htm ini conf toml tex rtf` and source code: `py pyw swift c h cpp cc cxx hpp hh hxx cs js mjs cjs jsx ts tsx css scss php go rs java kt kts sql sh bash zsh rb`.
 
