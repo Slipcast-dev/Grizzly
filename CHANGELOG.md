@@ -3,6 +3,20 @@
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Built-in bilingual FAQ** (macOS, Windows & Linux): new **FAQ** button in the bottom-left sidebar right below **Settings**, with 8 categorized sections and live search in both Russian and English.
+- **Finder Quick Look for folders & archives** (macOS): `GrizzlyQuickLook.appex` now registers folders (`public.folder`), archives (`zip`, `tar`, `tar.gz`, `7z`, `rar`, `xar`, `pkg`), and disk images (`dmg`, `iso`), with pure-Swift sandbox-safe ZIP/TAR readers and collapsible HTML tree rendering.
+
+### Changed
+- **Compact centered Settings**: Settings now opens sized to its content and centered on screen (never fullscreen) on both macOS and Windows/Linux.
+- **Sidebar layout**: moved the **Settings** button from the top toolbar to the bottom-left corner of the sidebar right below **Tags**, followed by **FAQ**.
+- **Electron 45.6.1**: updated Electron from `45.3.3` to `45.6.1` for Windows and Linux builds.
+
+### Removed
+- **Glass effect** (macOS): completely removed the translucent window / glass effect option from code, settings, localization, and documentation.
+
 ## [4.0.0] - 2026-12-08 — Forest
 
 > Major release **4.0.0 Forest** for macOS and Windows, accompanied by the inaugural **Grizzly Linux 1.0.0** release (`AppImage` and `.deb` for x64).
