@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       publish_v4:
-        description: "Publish v4.0.0 release (macOS + Windows) as Latest"
+        description: "Publish v4.1.0 release (macOS + Windows) as Latest"
         type: boolean
         default: true
       publish_linux:
-        description: "Upload Linux 1.0.0 assets to linux-v1.0.0"
+        description: "Upload Linux 2.0.0 assets to linux-v2.0.0"
         type: boolean
         default: true
       reuse_run_id:
@@ -78,15 +78,15 @@ jobs:
           cache: npm
           cache-dependency-path: electron/package-lock.json
       - run: npm ci
-      - name: Build Linux 1.0.0 AppImage and deb
+      - name: Build Linux 2.0.0 AppImage and deb
         run: npm run dist:linux
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-builds
           path: |
-            electron/dist/Grizzly-1.0.0-*.AppImage
-            electron/dist/Grizzly-1.0.0-*.deb
+            electron/dist/Grizzly-2.0.0-*.AppImage
+            electron/dist/Grizzly-2.0.0-*.deb
 
   publish:
     if: ${{ always() && (inputs.reuse_run_id != '' || (needs.build-macos.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success')) }}
@@ -112,60 +112,58 @@ jobs:
           ls -lh release-assets
           (cd release-assets && sha256sum Grizzly-*)
 
-      - name: Upload Linux 1.0.0 assets to linux-v1.0.0
+      - name: Upload Linux 2.0.0 assets to linux-v2.0.0
         if: ${{ inputs.publish_linux }}
         run: |
-          APPIMAGE_SHA=$(sha256sum release-assets/Grizzly-1.0.0-x86_64.AppImage | awk '{print $1}')
-          DEB_SHA=$(sha256sum release-assets/Grizzly-1.0.0-amd64.deb | awk '{print $1}')
+          APPIMAGE_SHA=$(sha256sum release-assets/Grizzly-2.0.0-x86_64.AppImage | awk '{print $1}')
+          DEB_SHA=$(sha256sum release-assets/Grizzly-2.0.0-amd64.deb | awk '{print $1}')
 
           sed 's/^          //' > /tmp/linux-notes.md <<EOF
-          Первый официальный релиз **Grizzly для Linux (\`1.0.0\`)** — быстрой, спокойной и полностью локальной читалки и редактора Markdown, обычного текста, таблиц CSV/TSV и исходного кода (15+ языков).
+          Обновление **Grizzly для Linux (\`2.0.0\`)** — быстрой, спокойной и полностью локальной читалки и редактора Markdown, обычного текста, таблиц CSV/TSV и исходного кода (15+ языков).
 
           ### Установка
 
           #### AppImage (любой Linux x64, портативно)
           \`\`\`bash
-          chmod +x Grizzly-1.0.0-x86_64.AppImage
-          ./Grizzly-1.0.0-x86_64.AppImage
+          chmod +x Grizzly-2.0.0-x86_64.AppImage
+          ./Grizzly-2.0.0-x86_64.AppImage
           \`\`\`
           *(На дистрибутивах без FUSE2 запускайте с флагом \`--appimage-extract-and-run\`.)*
 
           #### Debian / Ubuntu (\`.deb\`, x64)
           \`\`\`bash
-          sudo apt install ./Grizzly-1.0.0-amd64.deb
+          sudo apt install ./Grizzly-2.0.0-amd64.deb
           \`\`\`
           После установки приложение доступно из меню приложений и командой \`grizzly\`. Данные пользователя хранятся в \`~/.config/Grizzly\`.
 
-          ### Что внутри
-          - **Режимы Чтение / Исходник / Правка** с панелью форматирования Markdown, режимом **Фокуса**, прокруткой **«Печатная машинка»** и **синхронной прокруткой** в сплит-режиме.
-          - **Markdown-расширения:** выноски (\`> [!NOTE/TIP/WARNING/IMPORTANT/CAUTION]\`), карточка YAML frontmatter с индексацией \`tags:\`, \`[[вики-ссылки]]\` с автодополнением и **Backlinks**, кликабельные сноски (\`[^1]\`), кнопка **Копировать** и бейдж языка у блоков кода.
-          - **Продуктивность:** полнотекстовый поиск по библиотеке (\`Ctrl+Shift+F\`), **Перейти к строке** (\`Ctrl+L\`), **Палитра команд** (\`Ctrl+Shift+P\`), закрепление вкладок (\`Pin\`), шаблоны и **Ежедневная заметка**, сравнение двух открытых файлов (Myers diff \`O((N+M)D)\`).
-          - **CSV / TSV и логи:** неразрушающая сортировка столбцов и живой фильтр строк, режим **Хвост лога (\`Tail\`)**.
-          - **Производительность и надёжность:** асинхронный файловый I/O (\`fs.promises\`), событийный \`fs.watch\`, оконная виртуализация (> 2000 строк), сохранение исходной кодировки и переводов строк, атомарная запись и защита от конфликтов, экспорт в HTML/PDF, печать (\`Ctrl+P\`), Copy as HTML.
-          - **Виртуальная библиотека:** папки, избранное, \`#теги\`, динамические **смарт-папки**, 7 тем, 16 шрифтов, компактные центрированные **Настройки** и встроенный **FAQ** в левом нижнем углу боковой панели, интерфейс RU / EN (Electron 45.6.1).
+          ### Что нового в 2.0.0
+          - **Встроенный двуязычный FAQ (RU / EN):** кнопка **FAQ** в левом нижнем углу боковой панели с 8 подробными категориями и поиском.
+          - **Обновлённые Настройки:** кнопка **Настройки** перенесена в левый нижний угол под «Теги», окно настроек открывается компактно по центру экрана (не на весь экран).
+          - **Electron 45.6.1:** обновление движка до актуальной стабильной версии.
+          - **Полный функционал:** режимы Чтение / Исходник / Правка, панель форматирования Markdown, выноски, YAML frontmatter, \`[[вики-ссылки]]\` и Backlinks, полнотекстовый поиск (\`Ctrl+Shift+F\`), сравнение файлов, сортировка и фильтр CSV, Log Tail, смарт-папки и \`#теги\`, экспорт HTML/PDF и печать.
 
           ### Контрольные суммы SHA-256
           Проверьте перед запуском командой \`sha256sum <файл>\`:
           \`\`\`text
-          ${APPIMAGE_SHA}  Grizzly-1.0.0-x86_64.AppImage
-          ${DEB_SHA}  Grizzly-1.0.0-amd64.deb
+          ${APPIMAGE_SHA}  Grizzly-2.0.0-x86_64.AppImage
+          ${DEB_SHA}  Grizzly-2.0.0-amd64.deb
           \`\`\`
           EOF
 
-          if gh release view linux-v1.0.0 >/dev/null 2>&1; then
-            gh release upload linux-v1.0.0 \
-              release-assets/Grizzly-1.0.0-x86_64.AppImage \
-              release-assets/Grizzly-1.0.0-amd64.deb \
+          if gh release view linux-v2.0.0 >/dev/null 2>&1; then
+            gh release upload linux-v2.0.0 \
+              release-assets/Grizzly-2.0.0-x86_64.AppImage \
+              release-assets/Grizzly-2.0.0-amd64.deb \
               --clobber
-            gh release edit linux-v1.0.0 --title "Grizzly Linux 1.0.0" --notes-file /tmp/linux-notes.md --latest=false
+            gh release edit linux-v2.0.0 --title "Grizzly Linux 2.0.0" --notes-file /tmp/linux-notes.md --latest=false
           else
-            gh release create linux-v1.0.0 \
-              release-assets/Grizzly-1.0.0-x86_64.AppImage \
-              release-assets/Grizzly-1.0.0-amd64.deb \
-              --title "Grizzly Linux 1.0.0" --notes-file /tmp/linux-notes.md --latest=false
+            gh release create linux-v2.0.0 \
+              release-assets/Grizzly-2.0.0-x86_64.AppImage \
+              release-assets/Grizzly-2.0.0-amd64.deb \
+              --title "Grizzly Linux 2.0.0" --notes-file /tmp/linux-notes.md --latest=false
           fi
 
-      - name: Upload and publish macOS & Windows 4.0.0 release
+      - name: Upload and publish macOS & Windows 4.1.0 release
         if: ${{ inputs.publish_v4 }}
         run: |
           VER=$(tr -d '[:space:]' < VERSION)
@@ -178,21 +176,16 @@ jobs:
           WIN_SHA=$(sha256sum "$WIN_FILE" | awk '{print $1}')
 
           sed 's/^          //' > /tmp/v4-notes.md <<EOF
-          Крупный релиз **Grizzly ${VER} Forest** для **macOS** (Apple Silicon и Intel) и **Windows** (сопровождается дебютным релизом [Grizzly Linux 1.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v1.0.0)).
+          Обновление **Grizzly ${VER} Forest** для **macOS** (Apple Silicon и Intel) и **Windows** (сопровождается релизом [Grizzly Linux 2.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v2.0.0)).
 
           ### Новое в ${VER} Forest
-          - **Полнотекстовый поиск по библиотеке** (\`⌘⇧F\` / \`Ctrl+Shift+F\`) со сниппетами и переходом к строке.
-          - **Markdown-расширения:** выноски (\`> [!NOTE/TIP/WARNING/IMPORTANT/CAUTION]\`), YAML frontmatter с индексацией \`tags:\`, \`[[вики-ссылки]]\` с автодополнением и **Backlinks**, кликабельные сноски (\`[^1]\`), кнопка копирования у блоков кода.
-          - **Продуктивность:** Go to Line (\`⌘L\` / \`Ctrl+L\`), Focus Mode, Typewriter scrolling, Sync Scroll в сплит-режиме, закрепление вкладок (\`Pin\`), шаблоны и Daily Note, печать (\`⌘P\` / \`Ctrl+P\`), Copy as HTML / Rich Text.
-          - **Сравнение и таблицы:** сравнение двух открытых файлов (Myers diff \`O((N+M)D)\`), сортировка и живой фильтр строк в CSV/TSV (без изменения файла), режим **Хвост лога (\`Tail\`)** для \`.log\`.
-          - **Встроенный FAQ и обновлённый интерфейс:** кнопки **Настройки** (компактное центрированное окно) и **FAQ** (подробная справка по разделам с поиском на RU и EN) перенесены в левый нижний угол боковой панели под «Теги».
-          - **Quick Look в Finder (macOS):** добавлена поддержка папок и архивов ZIP/TAR без распаковки (встроенные парсеры, совместимые с App Sandbox).
-          - **Паритет Windows/Linux (Electron 45.6.1):** панель форматирования Markdown и динамические **смарт-папки**.
+          - **Встроенный двуязычный FAQ (RU / EN):** кнопка **FAQ** в левом нижнем углу боковой панели под «Настройками» — подробное руководство по 8 категориям с поиском.
+          - **Обновлённые Настройки:** кнопка **Настройки** перенесена из верхнего меню в левый нижний угол под «Теги»; окно настроек открывается компактно по размеру содержимого и по центру экрана (не на весь экран).
+          - **Quick Look в Finder (macOS):** добавлена поддержка папок и архивов ZIP/TAR без распаковки (встроенные парсеры на чистом Swift, совместимые с App Sandbox).
+          - **Electron 45.6.1:** движок версий для Windows и Linux обновлён до актуальной стабильной версии.
 
-          ### Оптимизации и исправления
-          - Убран эффект стекла на macOS; выравнивание Markdown-таблиц в режиме «Пользователь» на macOS (\`LiveStyler.swift\`, \`MarkdownParser.swift\`, \`RichFormat.swift\`) и в Electron.
-          - Событийный мониторинг диска (\`DispatchSource\` / \`fs.watch\`), асинхронный I/O (\`fs.promises\`) и оконная виртуализация (> 2000 строк) в Electron, кэширование \`wordCount\` на macOS.
-          - Исправлены CSS-переменные, навигация клавиатурой и ARIA-атрибуты в модалках, расширен статус-бар (\`LF\`/\`CRLF\`, время чтения, позиция курсора).
+          ### Изменения и исправления
+          - **Убран эффект стекла** (жидкое стекло) во всех версиях приложения, настройках, локализациях и документации.
 
           ### Контрольные суммы SHA-256
           \`\`\`text

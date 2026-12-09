@@ -6,13 +6,13 @@
 
 ## 3.1. Текущее состояние проекта
 
-- **Версии:** macOS и Windows — `4.0.0` ([VERSION](../VERSION)), кодовое имя линейки — `Forest` ([CODENAME](../CODENAME)); **Linux** — `1.0.0` (отдельный тег `linux-v1.0.0`, сборка `npm run dist:linux`).
+- **Версии:** macOS и Windows — `4.1.0` ([VERSION](../VERSION)), кодовое имя линейки — `Forest` ([CODENAME](../CODENAME)); **Linux** — `2.0.0` (отдельный тег `linux-v2.0.0`, сборка `npm run dist:linux`).
 - **Ветка:** `main`.
-- **Что сделано в релизе `4.0.0 Forest` и `Linux 1.0.0` (08.12.2026, см. [CHANGELOG.md](../CHANGELOG.md)):**
-  1. **Релиз Grizzly Linux `1.0.0`:** настроен `electron/package.json` (`homepage`, `desktopName`, `linux.maintainer`, `syncDesktopName`, `dist:linux` с версией `1.0.0`), собраны и опубликованы `Grizzly-1.0.0-x86_64.AppImage` и `Grizzly-1.0.0-amd64.deb`, добавлена поддержка `.AppImage` в `electron/updater.js`.
-  2. **Производительность и архитектура:** асинхронный файловый I/O (`fs.promises`) в Electron, событийный file watcher (`FileWatcher.swift` / `DispatchSource` на macOS, `fs.watch` в Electron), оконная виртуализация (> 2000 строк) в `ui.js`, кэшируемый `wordCount` на macOS, алгоритм Майерса `O((N+M)D)` в `LineDiff.swift` и `core.js`, декомпозиция `ui.js` (`ui-helpers.js`, `ui-sidebar.js`, `ui.js`, `ui-dialogs.js`) и `AppState+Recovery.swift`.
-  3. **Новые возможности (macOS + Windows/Linux):** полнотекстовый поиск по библиотеке (`⌘⇧F`/`Ctrl+Shift+F`), YAML frontmatter + индексация `tags:`, `[[wikilinks]]` с автодополнением и Backlinks, выноски (`> [!NOTE/TIP/WARNING/IMPORTANT/CAUTION]`), сноски (`[^1]`), кнопка копирования кода, Go to Line (`⌘L`/`Ctrl+L`), Focus Mode, Typewriter scrolling, Sync Scroll, закрепление вкладок (`Pin`), шаблоны и Daily Note, сравнение двух открытых файлов, сортировка и фильтрация CSV/TSV, Log Tail (`Tail`), печать (`⌘P`/`Ctrl+P`), Copy as HTML, панель форматирования и смарт-папки в Electron.
-  4. **Исправления и качество:** выравнивание Markdown-таблиц (`LiveStyler.swift`, `MarkdownParser.swift`, `RichFormat.swift`, `core.js`, `styles.css`), исправление CSS-переменных и доступности модалок, общие тестовые векторы (`tests/fixtures/core-vectors.json`), проверка локализаций (`tests/i18n.test.cjs`), `xvfb-run` smoke-тест в CI.
+- **Что сделано в релизе `4.1.0 Forest` и `Linux 2.0.0` (08.12.2026, см. [CHANGELOG.md](../CHANGELOG.md)):**
+  1. **Релиз Grizzly Linux `2.0.0`:** обновлён `electron/package.json` (`dist:linux` с версией `2.0.0`, Electron `45.6.1`), собираются `Grizzly-2.0.0-x86_64.AppImage` и `Grizzly-2.0.0-amd64.deb`, работает автообновление `.AppImage` в `electron/updater.js`.
+  2. **Интерфейс и встроенный FAQ:** убран эффект стекла во всём проекте, окно настроек открывается компактно по центру экрана (не на весь экран), кнопка **Настройки** перенесена в левый нижний угол боковой панели под «Теги», ниже добавлена кнопка **FAQ** с подробным двуязычным руководством (RU/EN) и поиском (`FAQView.swift`, `ui-faq.js`).
+  3. **Quick Look (macOS):** добавлена поддержка папок (`public.folder`), архивов (`zip`, `tar`, `tar.gz`, `7z`, `rar`, `xar`, `pkg`) и образов (`dmg`, `iso`) с чистыми Swift-парсерами ZIP/TAR для работы внутри App Sandbox.
+  4. **Функциональность и качество `4.x`:** полнотекстовый поиск (`⌘⇧F`/`Ctrl+Shift+F`), Markdown-расширения (выноски, frontmatter, `[[вики-ссылки]]` + Backlinks, сноски, Copy кода), Go to Line, Focus/Typewriter/Sync Scroll, Pin-вкладки, шаблоны и Daily Note, Print, Copy as HTML, сравнение двух файлов (Myers diff), сортировка/фильтр CSV, Log Tail, панель форматирования и смарт-папки в Electron, асинхронный I/O, событийный `DispatchSource`/`fs.watch`, оконная виртуализация.
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```text
 Grizzly/
-├── VERSION, CODENAME                # Единый источник версии macOS/Windows (4.0.0) и имени линейки (Forest)
+├── VERSION, CODENAME                # Единый источник версии macOS/Windows (4.1.0) и имени линейки (Forest)
 ├── Package.swift                    # Вспомогательный SwiftPM-манифест для IDE (релиз собирает build-app.sh)
 ├── Sources/Grizzly/                 # Нативное macOS-приложение (SwiftUI / AppKit)
 │   ├── App/                         # GrizzlyApp, AppState, AppState+Recovery, FileWatcher, Settings, Theme, Export, UpdateManager, FileAssociation
@@ -33,7 +33,7 @@ Grizzly/
 │   ├── Library/                     # LibraryStore.swift (виртуальная библиотека, теги, смарт-папки, история)
 │   └── Render/                      # CSVTableView.swift (сортировка + фильтрация)
 ├── QuickLook/                       # Расширение Finder (.appex): PreviewProvider.swift, HTMLRenderer.swift, Info.plist, entitlements
-├── electron/                        # Порт для Windows (4.0.0) и Linux (1.0.0) (Electron 45, vanilla JS/CSS)
+├── electron/                        # Порт для Windows (4.1.0) и Linux (2.0.0) (Electron 45.6.1, vanilla JS/CSS)
 │   ├── main.js                      # Главный процесс: окно, меню, async IPC, fs.watch, поиск по файлам, права доступа
 │   ├── preload.js                   # Узкий contextBridge (`window.api`) + одобрение OS drag-and-drop
 │   ├── fileio.js                    # Кодировки, isModifiedOnDisk(Async), replaceFile(Async), RecoveryStore (без Electron)
@@ -76,13 +76,13 @@ git diff --check
 # Сборка macOS-приложения + Quick Look во временный каталог (без засорения workspace):
 OUT=/tmp/grizzly-verify ./scripts/build-app.sh && rm -rf /tmp/grizzly-verify
 
-# Полная сборка macOS + DMG (4.0.0):
+# Полная сборка macOS + DMG (4.1.0):
 ./scripts/build-app.sh && ./scripts/make-dmg.sh
 
 # Пересборка таблиц локализации Electron после правки resources/*.lproj/Localizable.strings:
 cd electron && npm run strings
 
-# Запуск Electron-порта из исходников и сборка под Windows (4.0.0 portable.exe) и Linux (1.0.0 AppImage + .deb):
+# Запуск Electron-порта из исходников и сборка под Windows (4.1.0 portable.exe) и Linux (2.0.0 AppImage + .deb):
 cd electron && npm start
 cd electron && npm run dist
 cd electron && npm run dist:linux
@@ -108,7 +108,7 @@ cd electron && npm run dist:linux
 
 3. **Контроль версий (`tests/version.test.cjs`):**
    - Тест автоматически падает, если расходятся `VERSION`, поле `"version"` в `electron/package.json` или заголовок `## [<VERSION>]` в `CHANGELOG.md`.
-   - При выпуске новой версии macOS/Windows обновляйте все три места одновременно. Версия Linux (`1.0.0`) задаётся флагами `electron-builder` в скрипте `dist:linux`.
+   - При выпуске новой версии macOS/Windows обновляйте все три места одновременно. Версия Linux (`2.0.0`) задаётся флагами `electron-builder` в скрипте `dist:linux`.
 
 4. **Тесты Electron работают через `node:vm`:**
    - В `tests/core.test.cjs` массивы, возвращённые из VM-контекста, имеют другой прототип `Array`. Перед `assert.deepStrictEqual` оборачивайте их в `Array.from(...)`.

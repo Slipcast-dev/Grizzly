@@ -32,15 +32,15 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
   <img src="resources/assets/downloads.svg" alt="Загрузки: macOS Apple Silicon, macOS Intel, Windows x64, Linux x64" width="100%">
 </p>
 
-Сборки для macOS и Windows лежат на странице **[последнего релиза](https://github.com/Slipcast-dev/Grizzly/releases/latest)**, а сборки для Linux — в релизе **[Grizzly Linux 1.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v1.0.0)** (все релизы на странице [Releases](https://github.com/Slipcast-dev/Grizzly/releases)).
+Сборки для macOS и Windows лежат на странице **[последнего релиза](https://github.com/Slipcast-dev/Grizzly/releases/latest)**, а сборки для Linux — в релизе **[Grizzly Linux 2.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v2.0.0)** (все релизы на странице [Releases](https://github.com/Slipcast-dev/Grizzly/releases)).
 
 | Платформа | Файл | Примечание |
 |---|---|---|
-| macOS 13+, Apple Silicon | `Grizzly-4.0.0-arm64.dmg` | Перетащите *Grizzly* в *Программы* |
-| macOS 13+, Intel | `Grizzly-4.0.0-x64.dmg` | Перетащите *Grizzly* в *Программы* |
-| Windows 10/11, x64 | `Grizzly-4.0.0-portable.exe` | Без установки |
-| Linux, x64 (AppImage) | `Grizzly-1.0.0-x86_64.AppImage` | `chmod +x` и запуск (портативно) |
-| Linux, Debian / Ubuntu x64 | `Grizzly-1.0.0-amd64.deb` | `sudo apt install ./Grizzly-1.0.0-amd64.deb` |
+| macOS 13+, Apple Silicon | `Grizzly-4.1.0-arm64.dmg` | Перетащите *Grizzly* в *Программы* |
+| macOS 13+, Intel | `Grizzly-4.1.0-x64.dmg` | Перетащите *Grizzly* в *Программы* |
+| Windows 10/11, x64 | `Grizzly-4.1.0-portable.exe` | Без установки |
+| Linux, x64 (AppImage) | `Grizzly-2.0.0-x86_64.AppImage` | `chmod +x` и запуск (портативно) |
+| Linux, Debian / Ubuntu x64 | `Grizzly-2.0.0-amd64.deb` | `sudo apt install ./Grizzly-2.0.0-amd64.deb` |
 
 > [!IMPORTANT]
 > Сборки **не подписаны и не нотаризованы**. macOS (Gatekeeper) и Windows (SmartScreen) покажут предупреждение

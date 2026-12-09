@@ -4,27 +4,27 @@
   <rect width="295" height="6" fill="#7fd4c1" clip-path="url(#card1)"/>
   <text x="20" y="64" font-size="30">🍎</text>
   <text x="62" y="60" font-size="19" font-weight="700" fill="#f0f6fc">macOS · Apple Silicon</text>
-  <text x="20" y="104" font-size="14" fill="#9da7b3">Grizzly-4.0.0-arm64.dmg</text>
+  <text x="20" y="104" font-size="14" fill="#9da7b3">Grizzly-4.1.0-arm64.dmg</text>
   <text x="20" y="130" font-size="14" fill="#9da7b3">M1–M4 · macOS 13+</text></g>
   <g transform="translate(335,30)"><clipPath id="card2"><rect width="295" height="160" rx="16"/></clipPath>
   <rect width="295" height="160" rx="16" fill="#161b22" stroke="#30363d"/>
   <rect width="295" height="6" fill="#ffd60a" clip-path="url(#card2)"/>
   <text x="20" y="64" font-size="30">💻</text>
   <text x="62" y="60" font-size="19" font-weight="700" fill="#f0f6fc">macOS · Intel</text>
-  <text x="20" y="104" font-size="14" fill="#9da7b3">Grizzly-4.0.0-x64.dmg</text>
+  <text x="20" y="104" font-size="14" fill="#9da7b3">Grizzly-4.1.0-x64.dmg</text>
   <text x="20" y="130" font-size="14" fill="#9da7b3">x86_64 · macOS 13+</text></g>
   <g transform="translate(650,30)"><clipPath id="card3"><rect width="295" height="160" rx="16"/></clipPath>
   <rect width="295" height="160" rx="16" fill="#161b22" stroke="#30363d"/>
   <rect width="295" height="6" fill="#4a9eff" clip-path="url(#card3)"/>
   <text x="20" y="64" font-size="30">🪟</text>
   <text x="62" y="60" font-size="19" font-weight="700" fill="#f0f6fc">Windows · x64</text>
-  <text x="20" y="104" font-size="14" fill="#9da7b3">Grizzly-4.0.0-portable.exe</text>
+  <text x="20" y="104" font-size="14" fill="#9da7b3">Grizzly-4.1.0-portable.exe</text>
   <text x="20" y="130" font-size="14" fill="#9da7b3">Portable, no installation</text></g>
   <g transform="translate(965,30)"><clipPath id="card4"><rect width="295" height="160" rx="16"/></clipPath>
   <rect width="295" height="160" rx="16" fill="#161b22" stroke="#30363d"/>
   <rect width="295" height="6" fill="#ff9f0a" clip-path="url(#card4)"/>
   <text x="20" y="64" font-size="30">🐧</text>
-  <text x="62" y="60" font-size="19" font-weight="700" fill="#f0f6fc">Linux · x64 (v1.0.0)</text>
+  <text x="62" y="60" font-size="19" font-weight="700" fill="#f0f6fc">Linux · x64 (v2.0.0)</text>
   <text x="20" y="104" font-size="14" fill="#9da7b3">AppImage &amp; Debian/Ubuntu .deb</text>
-  <text x="20" y="130" font-size="14" fill="#9da7b3">Grizzly-1.0.0-x86_64 / amd64</text></g>
+  <text x="20" y="130" font-size="14" fill="#9da7b3">Grizzly-2.0.0-x86_64 / amd64</text></g>
 </g></svg>
