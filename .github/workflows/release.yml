@@ -35,7 +35,7 @@ jobs:
           ARCH=x86_64 OUT=build-x64 ./scripts/build-app.sh
           ARCH=x64 OUT=build-x64 ./scripts/make-dmg.sh
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-builds
           path: |
@@ -59,7 +59,7 @@ jobs:
       - name: Build Windows portable exe
         run: npm run dist
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-builds
           path: electron/dist/Grizzly-*-portable.exe
@@ -81,7 +81,7 @@ jobs:
       - name: Build Linux 2.0.0 AppImage and deb
         run: npm run dist:linux
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-builds
           path: |
