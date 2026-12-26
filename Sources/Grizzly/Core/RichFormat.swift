@@ -407,8 +407,26 @@ enum RichFormat {
     private static func cells(_ line: String) -> [String] {
         var t = line.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("|") { t.removeFirst() }
-        if t.hasSuffix("|") { t.removeLast() }
-        return t.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        if t.hasSuffix("|") && !t.hasSuffix("\\|") { t.removeLast() }
+        var out: [String] = []
+        var cur = ""
+        var inCode = false
+        let chars = Array(t)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if c == "\\" && !inCode && i + 1 < chars.count && chars[i + 1] == "|" {
+                cur.append("\\|"); i += 2; continue
+            }
+            if c == "`" { inCode.toggle(); cur.append(c); i += 1; continue }
+            if c == "|" && !inCode {
+                out.append(cur.trimmingCharacters(in: .whitespaces))
+                cur = ""; i += 1; continue
+            }
+            cur.append(c); i += 1
+        }
+        out.append(cur.trimmingCharacters(in: .whitespaces))
+        return out
     }
 
     private static func isSeparator(_ line: String) -> Bool {

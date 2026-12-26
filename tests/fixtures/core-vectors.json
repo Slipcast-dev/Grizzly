@@ -1,0 +1,69 @@
+{
+  "frontmatter": [
+    {
+      "name": "basic key-value and inline tags",
+      "lines": ["---", "title: \"Hello World\"", "tags: [swift, js, #notes]", "---", "# Heading"],
+      "expectedTags": ["swift", "js", "notes"],
+      "expectedFirstBlock": "frontmatter"
+    },
+    {
+      "name": "multiline YAML tag list",
+      "lines": ["---", "author: Alex", "tags:", "  - work", "  - urgent", "...", "Body text"],
+      "expectedTags": ["work", "urgent"],
+      "expectedFirstBlock": "frontmatter"
+    },
+    {
+      "name": "horizontal rule is not frontmatter",
+      "lines": ["---", "Just a paragraph", "---"],
+      "expectedTags": [],
+      "expectedFirstBlock": "rule"
+    }
+  ],
+  "wikilinks": [
+    {
+      "name": "basic and aliased wikilinks skipping code",
+      "text": "See [[Design Doc]] and [[Roadmap|Q4 Plan]], not `[[ignored]]`.\n```\n[[also-ignored]]\n```\nFinal [[Notes]].",
+      "expected": [
+        { "target": "Design Doc", "label": "Design Doc" },
+        { "target": "Roadmap", "label": "Q4 Plan" },
+        { "target": "Notes", "label": "Notes" }
+      ]
+    }
+  ],
+  "merge": [
+    {
+      "name": "non-overlapping edits merge cleanly",
+      "base": ["a", "b", "c", "d", "e"],
+      "mine": ["a", "B", "c", "d", "e"],
+      "theirs": ["a", "b", "c", "D", "e"],
+      "expectedLines": ["a", "B", "c", "D", "e"],
+      "expectedConflicts": 0
+    },
+    {
+      "name": "conflicting edit marks conflict",
+      "base": ["a", "b", "c"],
+      "mine": ["a", "MINE", "c"],
+      "theirs": ["a", "THEIRS", "c"],
+      "expectedLines": ["a", "<<<<<<< mine", "MINE", "=======", "THEIRS", ">>>>>>> disk", "c"],
+      "expectedConflicts": 1
+    }
+  ],
+  "tables": [
+    {
+      "name": "escaped pipes, inline code pipes, empty cells, and ragged rows stay aligned",
+      "lines": [
+        "| Key | Expr | Note |",
+        "| --- | --- | --- |",
+        "| `a|b` | x\\|y | ok |",
+        "| empty || tail |",
+        "| short |"
+      ],
+      "expectedHeader": ["Key", "Expr", "Note"],
+      "expectedRows": [
+        ["`a|b`", "x|y", "ok"],
+        ["empty", "", "tail"],
+        ["short", "", ""]
+      ]
+    }
+  ]
+}

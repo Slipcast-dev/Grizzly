@@ -7,7 +7,6 @@ struct PaneView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var prefs: Preferences
     @Environment(\.theme) private var theme
-    @Environment(\.surfaceOpacity) private var surface
 
     var body: some View {
         let doc = state.doc(in: pane)
@@ -23,7 +22,7 @@ struct PaneView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.background.opacity(surface))
+        .background(theme.background)
         .simultaneousGesture(TapGesture().onEnded { state.focus(pane) })
     }
 
@@ -147,13 +146,43 @@ struct PaneView: View {
 
 struct StatusBar: View {
     let document: Document
+    @EnvironmentObject private var state: AppState
     @Environment(\.theme) private var theme
 
+    private var lineEndingLabel: String {
+        switch document.lineEndings.dominant {
+        case "\r\n": return "CRLF"
+        case "\r": return "CR"
+        default: return "LF"
+        }
+    }
+
+    private var readingMinutes: Int {
+        let isProse = document.type == .markdown || document.type == .text || document.type == .rtf || document.type == .tex
+        guard isProse, document.wordCount >= 100 else { return 0 }
+        return max(1, Int((Double(document.wordCount) / 200.0).rounded()))
+    }
+
     var body: some View {
-        HStack {
-            Text("\(document.type.title) · \(document.encoding)")
+        HStack(spacing: 8) {
+            Text("\(document.type.title) · \(document.encoding) · \(lineEndingLabel)")
+            if document.type == .log {
+                let on = state.tailDocs.contains(document.id)
+                Button("Tail") { state.toggleTail(document.id) }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(on ? theme.accent : Color.clear))
+                    .overlay(Capsule().stroke(on ? theme.accent : theme.rule))
+                    .foregroundColor(on ? .white : theme.secondary)
+                    .help(L("Автопрокрутка вниз при обновлении лога"))
+            }
             Spacer()
-            Text("\(document.lines.count) строк · \(document.wordCount) слов")
+            if readingMinutes > 0 {
+                Text("\(document.lines.count) строк · \(document.wordCount) слов · \(L("~%d мин", readingMinutes))")
+            } else {
+                Text("\(document.lines.count) строк · \(document.wordCount) слов")
+            }
         }
         .font(AppFont.caption)
         .foregroundColor(theme.secondary)

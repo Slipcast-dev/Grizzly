@@ -24,7 +24,6 @@ struct EditorView: View {
     @EnvironmentObject private var prefs: Preferences
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.theme) private var theme
-    @Environment(\.surfaceOpacity) private var surface
 
     /// The newest version of the document: after a save the file is re-read under the same id, and the
     /// copy this view was created with would still hold the text from before the edit.
@@ -55,7 +54,7 @@ struct EditorView: View {
                 highlightOn: prefs.highlights(doc.type) && !doc.isLarge,
                 spellCheck: prefs.spellCheck && EditorView.isProse(doc.type),
                 theme: theme,
-                background: NSColor(theme.background).withAlphaComponent(surface),
+                background: NSColor(theme.background),
                 find: highlight,
                 scrollTarget: isScrollTarget ? state.scrollTarget : nil,
                 initialScrollID: state.scrollTarget?.id,
@@ -199,13 +198,11 @@ private struct EditorTextView: NSViewRepresentable {
 
     private func style(_ view: NSTextView, _ scroll: NSScrollView, _ coordinator: Coordinator) {
         view.insertionPointColor = textColor
-        // With the glass effect the background is partly see-through: the scroll view then paints nothing of its own.
-        let translucent = background.alphaComponent < 0.999
         view.drawsBackground = true
         view.backgroundColor = background
         scroll.backgroundColor = background
-        scroll.drawsBackground = !translucent
-        scroll.contentView.drawsBackground = !translucent
+        scroll.drawsBackground = true
+        scroll.contentView.drawsBackground = true
         if let layout = view.layoutManager as? LiveLayoutManager {
             layout.live = live
             layout.theme = theme

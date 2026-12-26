@@ -92,7 +92,8 @@ swiftc -O -parse-as-library -application-extension -target "$ARCH-apple-macos13.
     -framework QuickLookUI \
     -o "$APPEX/Contents/MacOS/GrizzlyQuickLook" \
     QuickLook/*.swift Sources/Grizzly/Core/FileLoader.swift Sources/Grizzly/Core/FileType.swift \
-    Sources/Grizzly/Core/CSVTable.swift Sources/Grizzly/Core/MarkdownParser.swift
+    Sources/Grizzly/Core/CSVTable.swift Sources/Grizzly/Core/MarkdownParser.swift \
+    Sources/Grizzly/Core/ContentsLister.swift
 VERSION=$(sed -n 's|.*<key>CFBundleShortVersionString</key><string>\(.*\)</string>.*|\1|p' "$APP/Contents/Info.plist")
 sed "s|__VERSION__|$VERSION|" QuickLook/Info.plist > "$APPEX/Contents/Info.plist"
 codesign --force --sign - --entitlements QuickLook/QuickLook.entitlements "$APPEX" >/dev/null

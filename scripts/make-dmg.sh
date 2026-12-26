@@ -28,8 +28,16 @@ cat > "$STAGE/Как открыть первый раз.txt" <<'EOF'
 Откройте его так: правый клик по Grizzly → «Открыть» → «Открыть».
 Или выполните в Терминале:  xattr -dr com.apple.quarantine /Applications/Grizzly.app
 
+Для быстрого просмотра (Quick Look в Finder) включите «Grizzly Quick Look» в:
+Системные настройки → Объекты входа и расширения → Просмотр
+(после обновления при необходимости выполните:  qlmanage -r)
+
 The app is not notarized by Apple. On first launch: right-click Grizzly → Open → Open,
 or run:  xattr -dr com.apple.quarantine /Applications/Grizzly.app
+
+For Finder Quick Look, enable "Grizzly Quick Look" in:
+System Settings → Login Items & Extensions → Quick Look
+(after an update, run `qlmanage -r` if needed).
 EOF
 
 rm -f "$DMG"

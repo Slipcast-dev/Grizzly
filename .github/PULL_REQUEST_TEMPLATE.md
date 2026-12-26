@@ -5,7 +5,7 @@
 ## Platforms touched
 
 - [ ] macOS (`Sources/`)
-- [ ] Windows (`electron/`)
+- [ ] Windows / Linux (`electron/`)
 - [ ] Docs / scripts only
 
 ## Checklist

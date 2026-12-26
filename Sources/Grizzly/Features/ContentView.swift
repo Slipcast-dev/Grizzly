@@ -11,18 +11,15 @@ struct ContentView: View {
 
         NavigationSplitView {
             SidebarView()
-                .background(theme.background.opacity(prefs.sidebarTint))
                 .id(prefs.uiFontKey)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
         } detail: {
             DetailView(fontSize: CGFloat(prefs.fontSize))
                 .id(prefs.uiFontKey)
-                .background(theme.background.opacity(prefs.surfaceOpacity))
-                .background { if prefs.glassEnabled { VisualEffect(material: .underWindowBackground) } }
+                .background(theme.background)
         }
         .environment(\.font, AppFont.body)
         .background(WindowFrameSaver(name: "GrizzlyMainWindow"))
-        .background(GlassWindowConfigurator(enabled: prefs.glassEnabled))
         .navigationTitle(state.current?.name ?? "Grizzly")
         .toolbar {
             // The view mode switch sits in the middle of the title bar; everything else for the current file is on the right.
@@ -48,6 +45,11 @@ struct ContentView: View {
                     .help("Найти (⌘F)")
                     .disabled(state.documents.isEmpty)
 
+                Button { state.librarySearchVisible.toggle() } label: { Image(systemName: "doc.text.magnifyingglass") }
+                    .buttonStyle(.hover)
+                    .help("Найти во всех файлах (⌘⇧F)")
+                    .disabled(state.library.allFiles.isEmpty)
+
                 OutlineButton()
                 BookmarksButton()
 
@@ -62,15 +64,9 @@ struct ContentView: View {
                     .buttonStyle(.hover)
                     .help("Эмодзи и символы (⌃⌘Пробел)")
                     .disabled(state.documents.isEmpty)
-                // Rightmost of all: the Settings window.
-                Button { SettingsOpener.show() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.hover)
-                    .help("Настройки (⌘,)")
             }
         }
         .environment(\.theme, theme)
-        .environment(\.surfaceOpacity, prefs.surfaceOpacity)
-        .environment(\.tabsOpacity, prefs.tabsOpacity)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .onChange(of: state.mode) { _ in
             state.recomputeMatches(reset: false)
@@ -98,10 +94,22 @@ struct ContentView: View {
         }
         .animation(.easeOut(duration: 0.2), value: state.toast?.id)
         .sheet(isPresented: $updater.sheetVisible) { UpdateSheet(updater: updater) }
+        .sheet(isPresented: $state.faqVisible) { FAQView() }
         .sheet(item: $state.contentsPreview) { ContentsPreviewView(model: $0) }
         .sheet(item: $state.merge) { MergeView(model: $0) }
-        .overlay(alignment: .top) {
-            if state.paletteVisible { CommandPalette().padding(.top, 70) }
+        .overlay {
+            if state.paletteVisible || state.librarySearchVisible {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            state.paletteVisible = false
+                            state.librarySearchVisible = false
+                        }
+                    if state.paletteVisible { CommandPalette().padding(.top, 70) }
+                    if state.librarySearchVisible { LibrarySearchView().padding(.top, 70) }
+                }
+            }
         }
         .alert("Ошибка", isPresented: Binding(
             get: { state.errorMessage != nil },
@@ -131,6 +139,7 @@ enum SettingsOpener {
 
 struct DetailView: View {
     @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var library: LibraryStore
     @Environment(\.theme) private var theme
     let fontSize: CGFloat
     /// Share of the width that the left pane takes in split view; the divider changes it and it is remembered.
@@ -148,7 +157,34 @@ struct DetailView: View {
                     .multilineTextAlignment(.center)
                     .foregroundColor(theme.secondary)
                 Button("Открыть…") { state.presentOpenPanel() }
+                    .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
+                let recents = Array(library.recents.prefix(5))
+                if !recents.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Недавние файлы")
+                            .font(AppFont.caption)
+                            .foregroundColor(theme.secondary)
+                            .padding(.top, 12)
+                        ForEach(recents) { entry in
+                            Button {
+                                if let url = library.resolve(entry) { state.open(urls: [url]) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: FileType(url: URL(fileURLWithPath: entry.path)).symbol)
+                                        .foregroundColor(theme.secondary)
+                                    Text(entry.name).lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(RoundedRectangle(cornerRadius: 6).stroke(theme.rule.opacity(0.6)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: 320)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
