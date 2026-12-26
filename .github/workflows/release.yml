@@ -1,0 +1,204 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_v4:
+        description: "Publish v4.1.0 release (macOS + Windows) as Latest"
+        type: boolean
+        default: true
+      publish_linux:
+        description: "Upload Linux 2.0.0 assets to linux-v2.0.0"
+        type: boolean
+        default: true
+      reuse_run_id:
+        description: "Optional: reuse already-built artifacts from a previous run ID"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-macos:
+    if: ${{ inputs.reuse_run_id == '' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Apple Silicon (arm64) DMG
+        run: |
+          ARCH=arm64 OUT=build-arm64 ./scripts/build-app.sh
+          ARCH=arm64 OUT=build-arm64 ./scripts/make-dmg.sh
+      - name: Build Intel (x64) DMG
+        run: |
+          ARCH=x86_64 OUT=build-x64 ./scripts/build-app.sh
+          ARCH=x64 OUT=build-x64 ./scripts/make-dmg.sh
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-builds
+          path: |
+            build-arm64/Grizzly-*.dmg
+            build-x64/Grizzly-*.dmg
+
+  build-windows:
+    if: ${{ inputs.reuse_run_id == '' }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: electron
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - run: npm ci
+      - name: Build Windows portable exe
+        run: npm run dist
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: electron/dist/Grizzly-*-portable.exe
+
+  build-linux:
+    if: ${{ inputs.reuse_run_id == '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: electron
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - run: npm ci
+      - name: Build Linux 2.0.0 AppImage and deb
+        run: npm run dist:linux
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-builds
+          path: |
+            electron/dist/Grizzly-2.0.0-*.AppImage
+            electron/dist/Grizzly-2.0.0-*.deb
+
+  publish:
+    if: ${{ always() && (inputs.reuse_run_id != '' || (needs.build-macos.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success')) }}
+    needs: [build-macos, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download artifacts from current run
+        if: ${{ inputs.reuse_run_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Download artifacts from previous run
+        if: ${{ inputs.reuse_run_id != '' }}
+        run: gh run download "${{ inputs.reuse_run_id }}" --dir release-assets
+      - name: Flatten artifacts and compute SHA-256
+        run: |
+          find release-assets -mindepth 2 -type f -exec mv -t release-assets {} +
+          find release-assets -mindepth 1 -type d -empty -delete
+          ls -lh release-assets
+          (cd release-assets && sha256sum Grizzly-*)
+
+      - name: Upload Linux 2.0.0 assets to linux-v2.0.0
+        if: ${{ inputs.publish_linux }}
+        run: |
+          APPIMAGE_SHA=$(sha256sum release-assets/Grizzly-2.0.0-x86_64.AppImage | awk '{print $1}')
+          DEB_SHA=$(sha256sum release-assets/Grizzly-2.0.0-amd64.deb | awk '{print $1}')
+
+          sed 's/^          //' > /tmp/linux-notes.md <<EOF
+          Обновление **Grizzly для Linux (\`2.0.0\`)** — быстрой, спокойной и полностью локальной читалки и редактора Markdown, обычного текста, таблиц CSV/TSV и исходного кода (15+ языков).
+
+          ### Установка
+
+          #### AppImage (любой Linux x64, портативно)
+          \`\`\`bash
+          chmod +x Grizzly-2.0.0-x86_64.AppImage
+          ./Grizzly-2.0.0-x86_64.AppImage
+          \`\`\`
+          *(На дистрибутивах без FUSE2 запускайте с флагом \`--appimage-extract-and-run\`.)*
+
+          #### Debian / Ubuntu (\`.deb\`, x64)
+          \`\`\`bash
+          sudo apt install ./Grizzly-2.0.0-amd64.deb
+          \`\`\`
+          После установки приложение доступно из меню приложений и командой \`grizzly\`. Данные пользователя хранятся в \`~/.config/Grizzly\`.
+
+          ### Что нового в 2.0.0
+          - **Встроенный двуязычный FAQ (RU / EN):** кнопка **FAQ** в левом нижнем углу боковой панели с 8 подробными категориями и поиском.
+          - **Обновлённые Настройки:** кнопка **Настройки** перенесена в левый нижний угол под «Теги», окно настроек открывается компактно по центру экрана (не на весь экран).
+          - **Electron 45.6.1:** обновление движка до актуальной стабильной версии.
+          - **Полный функционал:** режимы Чтение / Исходник / Правка, панель форматирования Markdown, выноски, YAML frontmatter, \`[[вики-ссылки]]\` и Backlinks, полнотекстовый поиск (\`Ctrl+Shift+F\`), сравнение файлов, сортировка и фильтр CSV, Log Tail, смарт-папки и \`#теги\`, экспорт HTML/PDF и печать.
+
+          ### Контрольные суммы SHA-256
+          Проверьте перед запуском командой \`sha256sum <файл>\`:
+          \`\`\`text
+          ${APPIMAGE_SHA}  Grizzly-2.0.0-x86_64.AppImage
+          ${DEB_SHA}  Grizzly-2.0.0-amd64.deb
+          \`\`\`
+          EOF
+
+          if gh release view linux-v2.0.0 >/dev/null 2>&1; then
+            gh release upload linux-v2.0.0 \
+              release-assets/Grizzly-2.0.0-x86_64.AppImage \
+              release-assets/Grizzly-2.0.0-amd64.deb \
+              --clobber
+            gh release edit linux-v2.0.0 --title "Grizzly Linux 2.0.0" --notes-file /tmp/linux-notes.md --latest=false
+          else
+            gh release create linux-v2.0.0 \
+              release-assets/Grizzly-2.0.0-x86_64.AppImage \
+              release-assets/Grizzly-2.0.0-amd64.deb \
+              --title "Grizzly Linux 2.0.0" --notes-file /tmp/linux-notes.md --latest=false
+          fi
+
+      - name: Upload and publish macOS & Windows 4.1.0 release
+        if: ${{ inputs.publish_v4 }}
+        run: |
+          VER=$(tr -d '[:space:]' < VERSION)
+          TAG="v${VER}"
+          ARM_FILE="release-assets/Grizzly-${VER}-arm64.dmg"
+          X64_FILE="release-assets/Grizzly-${VER}-x64.dmg"
+          WIN_FILE="release-assets/Grizzly-${VER}-portable.exe"
+          ARM_SHA=$(sha256sum "$ARM_FILE" | awk '{print $1}')
+          X64_SHA=$(sha256sum "$X64_FILE" | awk '{print $1}')
+          WIN_SHA=$(sha256sum "$WIN_FILE" | awk '{print $1}')
+
+          sed 's/^          //' > /tmp/v4-notes.md <<EOF
+          Обновление **Grizzly ${VER} Forest** для **macOS** (Apple Silicon и Intel) и **Windows** (сопровождается релизом [Grizzly Linux 2.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v2.0.0)).
+
+          ### Новое в ${VER} Forest
+          - **Встроенный двуязычный FAQ (RU / EN):** кнопка **FAQ** в левом нижнем углу боковой панели под «Настройками» — подробное руководство по 8 категориям с поиском.
+          - **Обновлённые Настройки:** кнопка **Настройки** перенесена из верхнего меню в левый нижний угол под «Теги»; окно настроек открывается компактно по размеру содержимого и по центру экрана (не на весь экран).
+          - **Quick Look в Finder (macOS):** добавлена поддержка папок и архивов ZIP/TAR без распаковки (встроенные парсеры на чистом Swift, совместимые с App Sandbox).
+          - **Electron 45.6.1:** движок версий для Windows и Linux обновлён до актуальной стабильной версии.
+
+          ### Изменения и исправления
+          - **Убран эффект стекла** (жидкое стекло) во всех версиях приложения, настройках, локализациях и документации.
+
+          ### Контрольные суммы SHA-256
+          \`\`\`text
+          ${ARM_SHA}  Grizzly-${VER}-arm64.dmg
+          ${X64_SHA}  Grizzly-${VER}-x64.dmg
+          ${WIN_SHA}  Grizzly-${VER}-portable.exe
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARM_FILE" "$X64_FILE" "$WIN_FILE" --clobber
+            gh release edit "$TAG" --title "Grizzly ${VER} Forest" --notes-file /tmp/v4-notes.md --draft=false --latest
+          else
+            gh release create "$TAG" "$ARM_FILE" "$X64_FILE" "$WIN_FILE" \
+              --title "Grizzly ${VER} Forest" --notes-file /tmp/v4-notes.md --latest
+          fi

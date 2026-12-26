@@ -118,4 +118,46 @@ enum TextSearch {
         let e = edits(query, with: template, in: text, only: index, options: options)
         return e.isEmpty ? nil : apply(e, to: text)
     }
+
+    /// One match found while searching across multiple files in the library.
+    struct FileHit: Equatable, Identifiable {
+        let id = UUID()
+        let url: URL
+        let line: Int
+        let preview: String
+        static func == (a: FileHit, b: FileHit) -> Bool {
+            a.url == b.url && a.line == b.line && a.preview == b.preview
+        }
+    }
+
+    /// Full-text search across a list of files on disk (skips unreadable files and files > 2 MB).
+    static func searchFiles(_ urls: [URL], query: String, options: SearchOptions = SearchOptions(), maxHits: Int = 300) -> [FileHit] {
+        guard !query.isEmpty else { return [] }
+        let re = (options.regex || options.wholeWord) ? expression(query, options) : nil
+        if (options.regex || options.wholeWord) && re == nil { return [] }
+        let compare: String.CompareOptions = options.caseSensitive ? [] : [.caseInsensitive]
+        var out: [FileHit] = []
+        for url in urls {
+            if out.count >= maxHits { break }
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let size = attrs[.size] as? NSNumber, size.intValue <= FileLoader.highlightLimit,
+                  let loaded = try? FileLoader.read(url) else { continue }
+            let lines = LineEndings.parse(loaded.text).normalized.components(separatedBy: "\n")
+            for (i, line) in lines.enumerated() {
+                if out.count >= maxHits { break }
+                let matched: Bool
+                if let re {
+                    matched = re.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil
+                } else {
+                    matched = line.range(of: query, options: compare) != nil
+                }
+                if matched {
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    let preview = trimmed.count > 180 ? String(trimmed.prefix(180)) + "…" : trimmed
+                    out.append(FileHit(url: url, line: i, preview: preview))
+                }
+            }
+        }
+        return out
+    }
 }

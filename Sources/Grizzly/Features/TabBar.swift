@@ -3,7 +3,6 @@ import SwiftUI
 struct TabBar: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.theme) private var theme
-    @Environment(\.tabsOpacity) private var surface
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -14,7 +13,7 @@ struct TabBar: View {
             .padding(.top, 4)
         }
         .frame(height: 34)
-        .background(theme.codeBackground.opacity(0.7 * surface))
+        .background(theme.codeBackground.opacity(0.7))
         .overlay(alignment: .bottom) { Divider() }
     }
 }
@@ -23,7 +22,6 @@ private struct TabItem: View {
     let doc: Document
     @EnvironmentObject private var state: AppState
     @Environment(\.theme) private var theme
-    @Environment(\.tabsOpacity) private var surface
     @State private var hovering = false
 
     private var isLeft: Bool { state.selection == doc.id }
@@ -31,10 +29,11 @@ private struct TabItem: View {
     private var isFocused: Bool { state.current?.id == doc.id }
 
     var body: some View {
+        let pinned = state.isPinned(doc.id)
         HStack(spacing: 6) {
-            Image(systemName: doc.type.symbol)
+            Image(systemName: pinned ? "pin.fill" : doc.type.symbol)
                 .font(AppFont.caption)
-                .foregroundColor(theme.secondary)
+                .foregroundColor(pinned ? theme.accent : theme.secondary)
             Text(doc.name)
                 .font(AppFont.callout)
                 .lineLimit(1)
@@ -49,13 +48,15 @@ private struct TabItem: View {
                     .foregroundColor(theme.accent)
                     .help("Показан в правой панели")
             }
-            Button { state.close(doc.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+            if !pinned {
+                Button { state.close(doc.id) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(HoverButtonStyle(size: .compact))
+                .frame(width: 20)
+                .opacity(hovering || isFocused ? 1 : 0)
+                .help("Закрыть вкладку")
             }
-            .buttonStyle(HoverButtonStyle(size: .compact))
-            .frame(width: 20)
-            .opacity(hovering || isFocused ? 1 : 0)
-            .help("Закрыть вкладку")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -68,17 +69,18 @@ private struct TabItem: View {
             state.selectTab(doc.id, inRight: NSEvent.modifierFlags.contains(.option))
         }
         .contextMenu {
+            Button(pinned ? "Открепить вкладку" : "Закрепить вкладку") { state.togglePin(doc.id) }
             Button("Открыть справа") { state.selectTab(doc.id, inRight: true) }
             Divider()
-            Button("Закрыть") { state.close(doc.id) }
+            Button("Закрыть") { state.close(doc.id) }.disabled(pinned)
             Button("Закрыть остальные") { state.closeOthers(keeping: doc.id) }
                 .disabled(state.documents.count < 2)
         }
     }
 
     private var fill: Color {
-        if isFocused { return theme.background.opacity(surface) }
-        if isLeft || isRight { return theme.background.opacity(0.55 * surface) }
+        if isFocused { return theme.background }
+        if isLeft || isRight { return theme.background.opacity(0.55) }
         return hovering ? Color.primary.opacity(0.07) : .clear
     }
 }

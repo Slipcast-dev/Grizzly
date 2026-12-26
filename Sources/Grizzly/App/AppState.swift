@@ -18,13 +18,61 @@ final class AppState: ObservableObject {
     let library = LibraryStore()
 
     /// Open tabs, in order. Both panes pick their document from this list.
-    @Published var documents: [Document] = []
+    @Published var documents: [Document] = [] {
+        didSet { fileWatcher?.watch(urls: documents.map(\.url)) }
+    }
     /// Document shown in the left (or only) pane.
     @Published var selection: UUID?
     /// Document shown in the right pane while split view is on.
     @Published var rightSelection: UUID?
     @Published var isSplit = false
     @Published var focusedPane: Pane = .left
+    @Published var pinnedTabs: Set<UUID> = []
+    @Published var tailDocs: Set<UUID> = []
+    func isPinned(_ id: UUID) -> Bool { pinnedTabs.contains(id) }
+    func toggleTail(_ id: UUID) {
+        if tailDocs.contains(id) { tailDocs.remove(id) } else {
+            tailDocs.insert(id)
+            if let doc = documents.first(where: { $0.id == id }) {
+                scrollTarget = ScrollTarget(unit: max(0, doc.lines.count - 1))
+            }
+        }
+    }
+    func togglePin(_ id: UUID) {
+        if pinnedTabs.contains(id) { pinnedTabs.remove(id) } else { pinnedTabs.insert(id) }
+        documents.sort { pinnedTabs.contains($0.id) && !pinnedTabs.contains($1.id) }
+    }
+
+    /// Prompts for a 1-based line number and scrolls the active document to it.
+    func promptGoToLine() {
+        guard let doc = current else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Перейти к строке…")
+        alert.informativeText = "1…\(max(1, doc.lines.count))"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 160, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Перейти"))
+        alert.addButton(withTitle: L("Отмена"))
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn,
+              let n = Int(field.stringValue.trimmingCharacters(in: .whitespaces)), n >= 1 else { return }
+        scrollTarget = ScrollTarget(unit: min(n - 1, max(0, doc.lines.count - 1)))
+    }
+
+    /// Creates a dated Markdown note (`YYYY-MM-DD.md`) with a starter template and opens it.
+    func createDailyNote() {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: Date())
+        guard let url = runFormatPanel(title: L("Ежедневная заметка…"), directory: nil, base: today, selecting: "md") else { return }
+        let body = "---\ndate: \(today)\ntags: [daily]\n---\n\n# \(today)\n\n## \(L("Задачи"))\n- [ ] \n\n## \(L("Заметки"))\n\n"
+        do {
+            try FileLoader.write(body, to: url, encoding: "UTF-8")
+            open(urls: [url])
+        } catch {
+            errorMessage = L("Не удалось создать «%@».", url.lastPathComponent)
+        }
+    }
     /// Library entry highlighted in the sidebar; follows the focused pane.
     @Published var selectedFileID: UUID?
     /// The mode of each pane: in split view one pane can be in User mode while the other shows the code.
@@ -51,105 +99,22 @@ final class AppState: ObservableObject {
     /// Folded sections (Title and Heading lines) per open document, by `MarkdownParser.sectionKeys`.
     @Published private(set) var collapsedSections: [UUID: Set<String>] = [:]
     private var watcher: Timer?
+    private var fileWatcher: FileWatcher?
 
-    // MARK: Crash recovery
+    // MARK: Crash recovery (implementation in AppState+Recovery.swift)
 
-    private let recovery = DraftStore()
+    let recovery = DraftStore()
     /// Paths that have a copy in the recovery folder, and a fingerprint of the text last written for each.
-    private var recoveryWritten: [String: Int] = [:]
-    private var recoveryWork: DispatchWorkItem?
+    var recoveryWritten: [String: Int] = [:]
+    var recoveryWork: DispatchWorkItem?
 
-    /// Copies unsaved text to the recovery folder two seconds after the last change; a saved or discarded
-    /// draft is removed at once, so a clean quit leaves nothing behind.
-    private func syncRecovery() {
-        let live = Set(documents.compactMap { drafts[$0.id] == nil ? nil : $0.url.path })
-        for path in recoveryWritten.keys where !live.contains(path) {
-            recovery.remove(path: path)
-            recoveryWritten[path] = nil
-        }
-        recoveryWork?.cancel()
-        guard !live.isEmpty else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            for doc in self.documents {
-                guard let text = self.drafts[doc.id] else { continue }
-                let path = doc.url.path
-                guard self.recoveryWritten[path] != text.hashValue else { continue }
-                self.recovery.save(path: path, text: text)
-                self.recoveryWritten[path] = text.hashValue
-            }
-        }
-        recoveryWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
-    }
-
-    /// At launch: offers the text that was being edited when the app ended without saving.
-    private func offerRecovery() {
-        let triage = recovery.triage()
-        triage.matching.forEach { recovery.remove(path: $0.path) }
-
-        if !triage.recoverable.isEmpty {
-            let alert = NSAlert()
-            alert.alertStyle = .informational
-            alert.messageText = L("Найдены несохранённые правки (файлов: %d).", triage.recoverable.count)
-            alert.informativeText = L("Приложение закрылось, не сохранив их. Восстановить?") + "\n\n"
-                + triage.recoverable.map { "• " + URL(fileURLWithPath: $0.path).lastPathComponent }.joined(separator: "\n")
-            alert.addButton(withTitle: L("Восстановить"))
-            alert.addButton(withTitle: L("Удалить"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                for entry in triage.recoverable {
-                    let url = URL(fileURLWithPath: entry.path)
-                    open(urls: [url])
-                    if let doc = documents.first(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) {
-                        setDraft(entry.text, for: doc)
-                    }
-                }
-            } else {
-                triage.recoverable.forEach { recovery.remove(path: $0.path) }
-            }
-        }
-
-        // Source files that are missing or temporarily unavailable (e.g. a disconnected external drive):
-        // never delete their drafts automatically; let the user save a copy, keep the draft, or delete it.
-        for entry in triage.unavailable {
-            let url = URL(fileURLWithPath: entry.path)
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = L("Исходный файл «%@» недоступен.", url.lastPathComponent)
-            alert.informativeText = L("Черновик с несохранёнными правками сохранён. Сохранить его в новый файл или оставить до следующего запуска?")
-            alert.addButton(withTitle: L("Сохранить копию…"))
-            alert.addButton(withTitle: L("Оставить черновик"))
-            alert.addButton(withTitle: L("Удалить"))
-            switch alert.runModal() {
-            case .alertFirstButtonReturn:
-                let ext = FileType.extensions[url.pathExtension.lowercased()] != nil ? url.pathExtension.lowercased() : "md"
-                if let dest = runFormatPanel(
-                    title: L("Сохранить копию…"),
-                    directory: nil,
-                    base: url.deletingPathExtension().lastPathComponent,
-                    selecting: ext) {
-                    let enc = dest.pathExtension.lowercased() == "rtf" ? "RTF" : "UTF-8"
-                    do {
-                        try FileLoader.write(entry.text, to: dest, encoding: enc)
-                        recovery.remove(path: entry.path)
-                        open(urls: [dest])
-                        notify(L("Копия сохранена: %@", dest.lastPathComponent), symbol: "square.and.arrow.down")
-                    } catch {
-                        errorMessage = L("Не удалось сохранить «%@».", dest.lastPathComponent)
-                    }
-                }
-            case .alertThirdButtonReturn:
-                recovery.remove(path: entry.path)
-            default:
-                break
-            }
-        }
-    }
-
-    /// Polls open files once a second; called once the app has launched.
+    /// Watches open files via kernel file-system events, with a 5-second fallback timer for network volumes.
     func startWatching() {
         guard watcher == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkFiles() }
+        let fw = FileWatcher { [weak self] in self?.checkFiles() }
+        fw.watch(urls: documents.map(\.url))
+        fileWatcher = fw
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.checkFiles() }
         RunLoop.main.add(timer, forMode: .common)
         watcher = timer
     }
@@ -161,6 +126,8 @@ final class AppState: ObservableObject {
         didSet { Searcher.options = findOptions; recomputeMatches(reset: true) }
     }
     @Published var paletteVisible = false
+    @Published var librarySearchVisible = false
+    @Published var faqVisible = false
     @Published var replaceText = ""
     @Published var isReplaceVisible = false
     @Published private(set) var matches: [SearchMatch] = []
@@ -601,6 +568,9 @@ final class AppState: ObservableObject {
             drafts[id] = nil
             changedOnDisk.remove(id)
             recomputeMatches(reset: false)
+            if tailDocs.contains(id) {
+                scrollTarget = ScrollTarget(unit: max(0, fresh.lines.count - 1))
+            }
         } catch {
             changedOnDisk.remove(id)
             errorMessage = L("Не удалось обновить «%@».", old.name)
@@ -752,7 +722,7 @@ final class AppState: ObservableObject {
 
     /// Save panel with a format popup. The name field holds only the name: the format is picked in the popup and
     /// appended, so the extension never has to be erased by hand. A supported extension typed by hand wins.
-    private func runFormatPanel(title: String, directory: URL?, base: String, selecting ext: String) -> URL? {
+    func runFormatPanel(title: String, directory: URL?, base: String, selecting ext: String) -> URL? {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         panel.title = title

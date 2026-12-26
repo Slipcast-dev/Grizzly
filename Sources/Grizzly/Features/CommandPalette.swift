@@ -22,14 +22,19 @@ struct CommandPalette: View {
         var all: [Item] = []
         func cmd(_ title: String, _ symbol: String, _ run: @escaping () -> Void) { all.append(Item(title: title, detail: L("Команда"), symbol: symbol, run: run)) }
         cmd(L("Новый файл…"), "doc.badge.plus") { state.presentNewFilePanel() }
+        cmd(L("Ежедневная заметка…"), "calendar") { state.createDailyNote() }
         cmd(L("Открыть…"), "folder") { state.presentOpenPanel() }
+        cmd(L("Найти во всех файлах…"), "doc.text.magnifyingglass") { state.librarySearchVisible = true }
         if let doc = state.current {
             cmd(L("Сохранить"), "square.and.arrow.down") { state.save(doc.id) }
             cmd(L("Сохранить как…"), "square.and.arrow.down.on.square") { state.presentSaveAsPanel() }
             cmd(L("Найти…"), "magnifyingglass") { state.showFind() }
             cmd(L("Найти и заменить…"), "arrow.left.arrow.right") { state.isReplaceVisible = true; state.showFind() }
+            cmd(L("Перейти к строке…"), "number") { state.promptGoToLine() }
             cmd(L("Экспорт в HTML…"), "chevron.left.forwardslash.chevron.right") { state.exportHTML() }
             cmd(L("Экспорт в PDF…"), "doc.richtext") { state.exportPDF() }
+            cmd(L("Копировать как HTML"), "doc.on.doc") { state.copyAsHTML() }
+            cmd(L("Печать…"), "printer") { state.printCurrent() }
             cmd(L("Закрыть вкладку"), "xmark") { state.close(doc.id) }
             cmd(L("Режим «Пользователь»"), "person") { state.mode = .user }
             cmd(L("Режим «Разработчик»"), "hammer") { state.mode = .developer }
@@ -43,6 +48,7 @@ struct CommandPalette: View {
             }
         }
         cmd(L("Настройки…"), "gearshape") { SettingsOpener.show() }
+        cmd(L("FAQ"), "questionmark.circle") { state.faqVisible = true }
         for d in state.documents {
             all.append(Item(title: d.name, detail: L("Открытая вкладка"), symbol: d.type.symbol, run: { state.assign(d.id, to: state.isSplit ? state.focusedPane : .left) }))
         }

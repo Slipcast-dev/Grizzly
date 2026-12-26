@@ -62,10 +62,12 @@ struct GrizzlyApp: App {
         }
         .windowToolbarStyle(.unified)
         Settings { SettingsView().environmentObject(settings) }
+            .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Новый файл…") { state.presentNewFilePanel() }
                     .keyboardShortcut("n")
+                Button("Ежедневная заметка…") { state.createDailyNote() }
                 Button("Открыть…") { state.presentOpenPanel() }
                     .keyboardShortcut("o")
                 Button("Добавить папку с диска…") { state.presentFolderPanel() }
@@ -81,17 +83,28 @@ struct GrizzlyApp: App {
                     .disabled(state.current == nil)
                 Button("Экспорт в PDF…") { state.exportPDF() }
                     .disabled(state.current == nil)
+                Button("Копировать как HTML") { state.copyAsHTML() }
+                    .disabled(state.current == nil)
+                Button("Печать…") { state.printCurrent() }
+                    .keyboardShortcut("p")
+                    .disabled(state.current == nil)
                 Divider()
                 Button("Палитра команд…") { state.paletteVisible.toggle() }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("Закрыть вкладку") {
-                    if let id = state.current?.id { state.close(id) }
+                    if let id = state.current?.id, !state.isPinned(id) { state.close(id) }
                 }
                 .keyboardShortcut("w")
             }
             CommandMenu("Поиск") {
                 Button("Найти…") { state.showFind() }
                     .keyboardShortcut("f")
+                Button("Найти во всех файлах…") { state.librarySearchVisible.toggle() }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Перейти к строке…") { state.promptGoToLine() }
+                    .keyboardShortcut("l")
+                    .disabled(state.current == nil)
+                Divider()
                 Button("Найти далее") { state.stepMatch(1) }
                     .keyboardShortcut("g")
                 Button("Найти ранее") { state.stepMatch(-1) }
