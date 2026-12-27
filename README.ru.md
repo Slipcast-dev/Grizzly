@@ -32,15 +32,15 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
   <img src="resources/assets/downloads.svg" alt="Загрузки: macOS Apple Silicon, macOS Intel, Windows x64, Linux x64" width="100%">
 </p>
 
-Сборки для macOS и Windows лежат на странице **[последнего релиза](https://github.com/Slipcast-dev/Grizzly/releases/latest)**, а сборки для Linux — в релизе **[Grizzly Linux 2.0.0](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v2.0.0)** (все релизы на странице [Releases](https://github.com/Slipcast-dev/Grizzly/releases)).
+Скачайте **Grizzly 4.2.0 Forest** для macOS, Windows и Linux на странице [последнего релиза GitHub](https://github.com/Slipcast-dev/Grizzly/releases/latest).
 
 | Платформа | Файл | Примечание |
 |---|---|---|
-| macOS 13+, Apple Silicon | `Grizzly-4.1.0-arm64.dmg` | Перетащите *Grizzly* в *Программы* |
-| macOS 13+, Intel | `Grizzly-4.1.0-x64.dmg` | Перетащите *Grizzly* в *Программы* |
-| Windows 10/11, x64 | `Grizzly-4.1.0-portable.exe` | Без установки |
-| Linux, x64 (AppImage) | `Grizzly-2.0.0-x86_64.AppImage` | `chmod +x` и запуск (портативно) |
-| Linux, Debian / Ubuntu x64 | `Grizzly-2.0.0-amd64.deb` | `sudo apt install ./Grizzly-2.0.0-amd64.deb` |
+| macOS 13+, Apple Silicon | `Grizzly-4.2.0-arm64.dmg` | Перетащите *Grizzly* в *Программы* |
+| macOS 13+, Intel | `Grizzly-4.2.0-x64.dmg` | Перетащите *Grizzly* в *Программы* |
+| Windows 10/11, x64 | `Grizzly-4.2.0-portable.exe` | Без установки |
+| Linux, x64 (AppImage) | `Grizzly-4.2.0-x86_64.AppImage` | `chmod +x` и запуск (портативно) |
+| Linux, Debian / Ubuntu x64 | `Grizzly-4.2.0-amd64.deb` | `sudo apt install ./Grizzly-4.2.0-amd64.deb` |
 
 > [!IMPORTANT]
 > Сборки **не подписаны и не нотаризованы**. macOS (Gatekeeper) и Windows (SmartScreen) покажут предупреждение
@@ -70,7 +70,7 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 - **Мгновенное отслеживание изменений** — системные события ОС (`DispatchSource` / `fs.watch`) вместо частого опроса диска.
 - **7 тем** (Xcode, GitHub, Solarized, Dracula, Monokai, Nord, One Dark), светлая / тёмная / как в системе, 16 встроенных шрифтов (с кириллицей), свой шрифт и размер для интерфейса.
 - **Заглянуть внутрь** (macOS) — быстрый просмотр содержимого папок, архивов (zip, tar, 7z, rar …) и образов дисков (dmg, iso) без открытия и распаковки.
-- **Быстрый просмотр в Finder** (macOS) — пробел на файле Markdown, YAML, CSV, лога, папке или архиве ZIP/TAR показывает содержимое без открытия Grizzly (для `.dmg`, `.7z` и `.rar` из-за песочницы Quick Look просмотр доступен внутри самого Grizzly).
+- **Быстрый просмотр в Finder** (macOS) — пробел на файле Markdown, YAML, CSV, лога, папке или архиве ZIP или несжатом TAR показывает содержимое в Finder. Остальные поддерживаемые архивы и образы открываются во встроенном просмотре Grizzly.
 - **Выбор программы по умолчанию** (macOS) — Настройки → Типы файлов назначают Grizzly для нужных расширений.
 - **Встроенный FAQ и справка** — подробное руководство по разделам и категориям с поиском в левом нижнем углу боковой панели (под кнопкой **Настройки**), интерфейс на **русском и английском**.
 
@@ -106,15 +106,16 @@ C/C++, C#, JavaScript, TypeScript, CSS, PHP, Go, Rust, Java, Kotlin, SQL, Shell 
 
 ## Приватность и безопасность
 
-В Grizzly нет телеметрии и аккаунтов. Единственное обращение к сети — проверка обновлений через публичный API GitHub Releases (при запуске и в *Настройки → Обновления*); обновление устанавливается только с GitHub по HTTPS и сверяется с SHA-256 из описания релиза (релиз без суммы не устанавливается). Интерфейс версий для Windows и Linux
-выполняется в изолированном (sandbox) процессе с context isolation и строгим Content-Security-Policy. О
-уязвимостях сообщайте приватно — см. [SECURITY.md](SECURITY.md).
+Grizzly проверяет обновления через GitHub Releases по HTTPS и сверяет загруженные файлы с SHA-256 из описания релиза. Сборки без проверяемой подписи издателя устанавливаются вручную. В Grizzly нет телеметрии и аккаунтов. На Windows и Linux интерфейс работает в изолированном процессе с context isolation и строгим Content Security Policy. Разрешения на работу с локальными файлами хранит главный процесс. После перехода со старой версии повторно откройте файлы через системный диалог, если Grizzly запросит доступ. Об уязвимостях сообщайте приватно по правилам в [SECURITY.md](SECURITY.md).
 
 ## Сборка из исходников
 
 ```bash
-# macOS (достаточно Command Line Tools)
-./scripts/build-app.sh && ./scripts/make-dmg.sh
+# DMG для macOS (достаточно Command Line Tools)
+./scripts/make-dmg.sh
+
+# Сборка разработчика через SwiftPM (требуется полный Xcode)
+swift build
 
 # Windows-порт (Electron, portable .exe)
 cd electron && npm ci && npm run dist

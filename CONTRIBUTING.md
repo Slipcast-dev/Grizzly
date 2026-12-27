@@ -14,7 +14,8 @@ Thanks for your interest! Bug reports, ideas, translations and pull requests are
 See [Документация/03-Handoff-для-агентов.md](Документация/03-Handoff-для-агентов.md).
 
 ```bash
-./scripts/build-app.sh            # macOS app
+swift build                       # macOS development build with full Xcode
+./scripts/build-app.sh            # macOS app and Quick Look
 cd electron && npm ci && npm start # Windows & Linux port, run from source
 ```
 
@@ -27,6 +28,10 @@ cd electron && npm ci && npm start # Windows & Linux port, run from source
 - Match the surrounding code style; keep changes focused.
 - Test by opening the files in [`samples/`](samples). For the Electron app, `npx electron scripts/smoke.js <files>` is a quick check.
 - Never commit secrets, personal paths, build output (`build/`, `dist/`) or third-party assets you do not have the right to redistribute.
+
+## Releases
+
+Maintainers synchronize VERSION, the Electron package and lockfile, the download docs, and the changelog. The [Release workflow](.github/workflows/release.yml) on main runs CI, builds macOS, Windows and Linux packages, and publishes all assets and checksums together.
 
 ## Pull requests
 

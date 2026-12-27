@@ -73,7 +73,10 @@ test('a dropped connection is resumed with a Range request and the checksum is v
         push();
       },
     });
-    return new Response(stream, { status: range ? 206 : 200, headers: { 'content-length': String(body.length) } });
+    const headers = { 'content-length': String(body.length) };
+    if (range) headers['content-range'] = `bytes ${start}-${data.length - 1}/${data.length}`;
+    assert.ok(opts.signal instanceof AbortSignal);
+    return new Response(stream, { status: range ? 206 : 200, headers });
   };
   try {
     const file = await u.download({ assetURL: 'https://github.com/a/b/c-portable.exe', assetName: 'c-portable.exe', sha256: sha }, '1.0.0', () => {});
@@ -84,4 +87,21 @@ test('a dropped connection is resumed with a Range request and the checksum is v
       u.download({ assetURL: 'https://github.com/a/b/c-portable.exe', assetName: 'c-portable.exe', sha256: '0'.repeat(64) }, '1.0.0', () => {}),
       { code: 'ECHECKSUM' });
   } finally { global.fetch = realFetch; }
+});
+
+test('a unified release selects the Linux AppImage independently of Windows', () => {
+  const name = 'Grizzly-4.2.0-x86_64.AppImage';
+  const deb = 'Grizzly-4.2.0-amd64.deb';
+  const base = 'https://github.com/Slipcast-dev/Grizzly/releases/download/v4.2.0/';
+  const notes = `${'a'.repeat(64)}  ${name}`;
+  const release = { tag_name: 'v4.2.0', body: notes, assets: [
+    { name: 'Grizzly-4.2.0-portable.exe', browser_download_url: base + 'Grizzly-4.2.0-portable.exe' },
+    { name, browser_download_url: base + name },
+    { name: deb, browser_download_url: base + deb },
+  ] };
+  assert.strictEqual(u.parseRelease(release, u.assetSuffix('linux', '/path/to/grizzly.AppImage')).assetName, name);
+  assert.strictEqual(u.parseRelease(release, u.assetSuffix('linux')).assetName, deb);
+  assert.strictEqual(u.parseRelease(release, '.AppImage').sha256, 'a'.repeat(64));
+  const differentRepo = { ...release, assets: [{ name, browser_download_url: base.replace('/Grizzly/', '/Other/') + name }] };
+  assert.strictEqual(u.parseRelease(differentRepo, '.AppImage'), null);
 });

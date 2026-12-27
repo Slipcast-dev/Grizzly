@@ -110,7 +110,13 @@ enum FileLoader {
         let data: Data
         switch encoding {
         case "UTF-8":
-            let hadBOM = (try? Data(contentsOf: url, options: .mappedIfSafe))?.starts(with: [0xEF, 0xBB, 0xBF]) ?? false
+            let hadBOM: Bool
+            if let existing = try? FileHandle(forReadingFrom: url) {
+                defer { try? existing.close() }
+                hadBOM = (try? existing.read(upToCount: 3)) == Data([0xEF, 0xBB, 0xBF])
+            } else {
+                hadBOM = false
+            }
             data = (hadBOM ? Data([0xEF, 0xBB, 0xBF]) : Data()) + Data(text.utf8)
         case "UTF-16":
             guard let body = text.data(using: .utf16LittleEndian) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }

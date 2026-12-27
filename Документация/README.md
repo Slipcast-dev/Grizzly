@@ -1,6 +1,6 @@
 # Документация проекта Grizzly
 
-Актуальная документация **Grizzly 4.1.0 Forest** (macOS SwiftUI + Windows Electron) и **Grizzly Linux 2.0.0** (Linux Electron: `AppImage` и `.deb`), обновлённая 08.12.2026 с учётом всех новых возможностей, оптимизаций и исправлений.
+Документация **Grizzly 4.2.0 Forest** для macOS, Windows и Linux. Все платформы выходят под общей версией.
 
 | Файл | Назначение |
 |---|---|

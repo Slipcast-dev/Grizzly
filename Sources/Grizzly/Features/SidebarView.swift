@@ -715,10 +715,17 @@ struct SidebarView: View {
         return true
     }
 
+    private static let dateFormatters = Dictionary(uniqueKeysWithValues: AppLanguage.allCases.map { language in
+        let formatter = RelativeDateTimeFormatter()
+        let code = language == .auto
+            ? (Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "ru" : "en")
+            : language.rawValue
+        formatter.locale = Locale(identifier: code)
+        formatter.unitsStyle = .abbreviated
+        return (language, formatter)
+    })
+
     private func relative(_ date: Date) -> String {
-        let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.unitsStyle = .abbreviated
-        return f.localizedString(for: date, relativeTo: Date())
+        Self.dateFormatters[Preferences.shared.language]?.localizedString(for: date, relativeTo: Date()) ?? ""
     }
 }

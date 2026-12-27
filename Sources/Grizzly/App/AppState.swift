@@ -107,6 +107,7 @@ final class AppState: ObservableObject {
     /// Paths that have a copy in the recovery folder, and a fingerprint of the text last written for each.
     var recoveryWritten: [String: Int] = [:]
     var recoveryWork: DispatchWorkItem?
+    let recoveryQueue = DispatchQueue(label: "grizzly.recovery", qos: .utility)
 
     /// Watches open files via kernel file-system events, with a 5-second fallback timer for network volumes.
     func startWatching() {
@@ -130,6 +131,14 @@ final class AppState: ObservableObject {
     @Published var faqVisible = false
     @Published var replaceText = ""
     @Published var isReplaceVisible = false
+    private var editorFindSnapshot: (document: UUID, text: String, query: String, options: SearchOptions, hits: [TextSearch.Hit])?
+
+    func editorFindHits(for document: Document, query: String?) -> [TextSearch.Hit]? {
+        guard let query, let snapshot = editorFindSnapshot, snapshot.document == document.id,
+              snapshot.query == query, snapshot.options == findOptions,
+              snapshot.text == text(for: document) else { return nil }
+        return snapshot.hits
+    }
     @Published private(set) var matches: [SearchMatch] = []
     @Published private(set) var matchIndex = 0
     @Published var findFocusToken = 0
@@ -649,8 +658,7 @@ final class AppState: ObservableObject {
     func save(_ id: UUID) -> Bool {
         guard let doc = documents.first(where: { $0.id == id }), let draft = drafts[id] else { return true }
         if changedOnDisk.contains(id) || FileLoader.hasExternalChange(at: doc.url, since: doc.modified, baseNormalized: doc.normalized) {
-            recovery.save(path: doc.url.path, text: draft)
-            recoveryWritten[doc.url.path] = draft.hashValue
+            writeRecovery(path: doc.url.path, text: draft, immediately: true)
             changedOnDisk.insert(id)
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -679,8 +687,7 @@ final class AppState: ObservableObject {
                 try FileLoader.write(text, to: doc.url, encoding: "UTF-8")
             }
         } catch {
-            recovery.save(path: doc.url.path, text: draft)
-            recoveryWritten[doc.url.path] = draft.hashValue
+            writeRecovery(path: doc.url.path, text: draft, immediately: true)
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = L("Не удалось сохранить «%@».", doc.name)
@@ -903,12 +910,16 @@ final class AppState: ObservableObject {
     /// Hits are counted in the focused pane's document; every pane paints the same query.
     func recomputeMatches(reset: Bool, reveal: Bool = true) {
         guard isFindVisible, !findQuery.isEmpty, let doc = current else {
+            editorFindSnapshot = nil
             matches = []
             matchIndex = 0
             return
         }
         // The editor is searched as it is right now, unsaved changes included.
-        matches = Searcher.matches(query: findQuery, in: text(for: doc))
+        let text = text(for: doc)
+        let hits = TextSearch.locate(findQuery, in: text, options: findOptions)
+        editorFindSnapshot = (doc.id, text, findQuery, findOptions, hits)
+        matches = hits.map { SearchMatch(unit: $0.unit, occurrence: $0.occurrence) }
         matchIndex = reset ? 0 : min(matchIndex, max(0, matches.count - 1))
         if reveal { revealCurrentMatch() }
     }

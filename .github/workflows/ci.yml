@@ -13,8 +13,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - name: Unit tests
         run: ./scripts/test.sh
+      - name: Build Swift package
+        run: swift build
       - name: Build macOS app
         run: ./scripts/build-app.sh
 

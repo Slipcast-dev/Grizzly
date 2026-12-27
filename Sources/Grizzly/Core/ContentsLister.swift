@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// One line of a contents listing: a file or a folder, with everything below a folder in `children`.
 struct ContentEntry: Identifiable, Hashable {
@@ -68,6 +69,15 @@ enum ContentsLister {
         case .archive, .folder, nil:
             return try listArchive(url)
         }
+    }
+
+    /// В расширении App Sandbox допустимы только встроенные парсеры.
+    static func quickLookListing(_ url: URL, isDirectory: Bool) -> ContentsListing? {
+        if isDirectory { return listFolder(url) }
+        let ext = url.pathExtension.lowercased()
+        if zipExtensions.contains(ext) { return listZip(url) }
+        if ext == "tar" { return listTar(url) }
+        return nil
     }
 
     // MARK: Folders
@@ -218,7 +228,7 @@ enum ContentsLister {
         var offset: UInt64 = 0
         var nextLongName: String?
 
-        while offset + 512 <= fileSize {
+        while offset <= fileSize - 512 {
             guard (try? fh.seek(toOffset: offset)) != nil,
                   let header = try? fh.read(upToCount: 512),
                   header.count == 512 else { break }
@@ -228,8 +238,13 @@ enum ContentsLister {
             let sizeStr = cString(header, 124, 12).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let size = UInt64(sizeStr.isEmpty ? "0" : sizeStr, radix: 8) else { return nil }
             let typeFlag = header[156]
-            let dataBlocks = ((size + 511) / 512) * 512
-            let nextOffset = offset + 512 + dataBlocks
+            // Сначала ограничиваем размер остатком файла, затем проверяем границу выровненных данных.
+            let dataOffset = offset + 512
+            let available = fileSize - dataOffset
+            guard size <= available, size <= UInt64(Int64.max) else { return nil }
+            let padding = (512 - size % 512) % 512
+            guard padding <= available - size else { return nil }
+            let nextOffset = dataOffset + size + padding
 
             // GNU LongName ('L'): data block holds the full path for the next entry.
             if typeFlag == 76, size > 0, size < 65536 {
@@ -245,8 +260,6 @@ enum ContentsLister {
                 continue
             }
 
-            if items.count >= limit { truncated = true; break }
-
             var path: String
             if let long = nextLongName {
                 path = long
@@ -261,6 +274,13 @@ enum ContentsLister {
             let isDir = typeFlag == 53 || path.hasSuffix("/") // '5' == 53
             while path.hasSuffix("/") { path.removeLast() }
             if !path.isEmpty && path != "." {
+                // AppleDouble хранит метаданные. Префикс ._ сам по себе допустим в имени обычного файла.
+                if !isDir, size >= 4, path.split(separator: "/").last?.hasPrefix("._") == true,
+                   let signature = try? fh.read(upToCount: 4), signature.elementsEqual([0, 5, 22, 7]) {
+                    offset = nextOffset
+                    continue
+                }
+                if items.count >= limit { truncated = true; break }
                 items.append(Item(path: path, isDirectory: isDir, size: isDir ? nil : Int64(size)))
             }
             offset = nextOffset
@@ -273,14 +293,15 @@ enum ContentsLister {
 
     /// Lines of `bsdtar -tv`: `-rw-r--r--  0 user group  1234 Oct 31 12:00 path/to/file`. The size is the number right before
     /// the date, so owner names with spaces do not matter; a symlink's ` -> target` is dropped.
+    private static let tarListingRegex = try! NSRegularExpression(
+            pattern: "^([-dlhcbps])[rwxsStT-]{9}[+@.]?\\s+\\d+\\s+.*?\\s(\\d+)\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{1,2}\\s+(?:\\d{1,2}:\\d{2}|\\d{4})\\s(.*)$")
+
     static func parseTarListing(_ text: String) -> [Item] {
-        guard let regex = try? NSRegularExpression(
-            pattern: "^([-dlhcbps])[rwxsStT-]{9}[+@.]?\\s+\\d+\\s+.*?\\s(\\d+)\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{1,2}\\s+(?:\\d{1,2}:\\d{2}|\\d{4})\\s(.*)$") else { return [] }
         var items: [Item] = []
         for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
             let s = String(line)
             let ns = s as NSString
-            guard let m = regex.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { continue }
+            guard let m = tarListingRegex.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { continue }
             let type = ns.substring(with: m.range(at: 1))
             var path = ns.substring(with: m.range(at: 3))
             if type == "l", let arrow = path.range(of: " -> ") { path = String(path[..<arrow.lowerBound]) }
@@ -300,7 +321,15 @@ enum ContentsLister {
         let fm = FileManager.default
         let mountRoot = fm.temporaryDirectory.appendingPathComponent("grizzly-peek-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: mountRoot, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: mountRoot) }
+        defer {
+            // При таймауте вывод attach может быть неполным. Ищем тома только в каталоге этой операции.
+            let prefix = mountRoot.resolvingSymlinksInPath().path + "/"
+            for mounted in fm.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: []) ?? []
+                where mounted.resolvingSymlinksInPath().path.hasPrefix(prefix) {
+                _ = try? run("/usr/bin/hdiutil", ["detach", mounted.path, "-force"], timeout: 15)
+            }
+            try? fm.removeItem(at: mountRoot)
+        }
 
         // Read-only, not shown in Finder, no checksum pass, no auto-open. Input is closed, so an image that asks for a
         // password or for acceptance of a license fails at once instead of waiting for an answer.
@@ -418,39 +447,62 @@ enum ContentsLister {
         p.standardError = err
         do { try p.run() } catch { throw ContentsError("Could not start \((path as NSString).lastPathComponent).") }
 
-        var errText = Data()
-        let errDone = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .utility).async {
-            while true {
-                let chunk = err.fileHandleForReading.availableData
-                if chunk.isEmpty { break }
-                if errText.count < 4000 { errText.append(chunk) }
+        let outputs = [out.fileHandleForReading.fileDescriptor, err.fileHandleForReading.fileDescriptor]
+        for fd in outputs {
+            guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else {
+                kill(p.processIdentifier, SIGKILL)
+                p.waitUntilExit()
+                throw ContentsError("Could not read tool output.")
             }
-            errDone.signal()
         }
-        var timedOut = false
-        let killer = DispatchWorkItem { timedOut = true; if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
-
-        var data = Data()
+        var polling = outputs.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
+        var outData = Data()
+        var errData = Data()
         var lines = 0
         var cut = false
-        while true {
-            let chunk = out.fileHandleForReading.availableData
-            if chunk.isEmpty { break }
-            data.append(chunk)
-            if let lineLimit {
-                lines += chunk.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
-                if lines >= lineLimit { cut = true; break }
+        var timedOut = false
+        var terminatedAt: TimeInterval?
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+
+        // Читаем оба потока без блокировки. Процесс с переполненным stderr или stdout не может сорвать таймаут.
+        while p.isRunning || polling.contains(where: { $0.fd >= 0 }) {
+            let now = ProcessInfo.processInfo.systemUptime
+            if let stopped = terminatedAt {
+                if now - stopped >= 0.5 {
+                    if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+                    break
+                }
+            } else if now >= deadline || cut {
+                timedOut = !cut
+                terminatedAt = now
+                if p.isRunning { p.terminate() }
             }
-            if data.count > byteLimit { cut = true; break }
+            let ready = polling.withUnsafeMutableBufferPointer { poll($0.baseAddress, nfds_t($0.count), 50) }
+            if ready < 0 {
+                if errno == EINTR { continue }
+                if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+                p.waitUntilExit()
+                throw ContentsError("Could not read tool output.")
+            }
+            for index in polling.indices where polling[index].fd >= 0 && polling[index].revents != 0 {
+                let fd = polling[index].fd
+                let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+                if count == 0 || (count < 0 && errno != EAGAIN && errno != EINTR) {
+                    polling[index].fd = -1
+                } else if count > 0 && index == 0 && !cut {
+                    let size = min(count, max(0, byteLimit - outData.count))
+                    outData.append(contentsOf: buffer.prefix(size))
+                    if lineLimit != nil { lines += buffer.prefix(size).reduce(0) { $0 + ($1 == 10 ? 1 : 0) } }
+                    cut = size < count || lineLimit.map { lines >= $0 } == true
+                } else if count > 0 && index == 1 {
+                    errData.append(contentsOf: buffer.prefix(min(count, 4000 - errData.count)))
+                }
+            }
         }
-        if cut, p.isRunning { p.terminate() }
         p.waitUntilExit()
-        killer.cancel()
-        errDone.wait()
         if timedOut { throw ContentsError("Reading took too long and was stopped.") }
-        let message = String(decoding: errText, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return RunResult(out: data, err: message, status: cut ? 0 : p.terminationStatus, cut: cut)
+        let message = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return RunResult(out: outData, err: message, status: cut ? 0 : p.terminationStatus, cut: cut)
     }
 }

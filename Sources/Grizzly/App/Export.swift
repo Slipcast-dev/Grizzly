@@ -32,7 +32,10 @@ final class PDFExporter: NSObject, WKNavigationDelegate {
         }
         // Printing is always light, whatever the app looks like.
         let light = html.replacingOccurrences(of: "</head>", with: "<style>:root{color-scheme:light} body{margin:36px 40px;font-size:12px}</style></head>")
-        let web = WKWebView(frame: CGRect(origin: .zero, size: exporter.pageSize))
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let web = WKWebView(frame: CGRect(origin: .zero, size: exporter.pageSize), configuration: configuration)
         web.navigationDelegate = exporter
         exporter.web = web
         web.loadHTMLString(light, baseURL: nil)
@@ -41,9 +44,19 @@ final class PDFExporter: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript("document.documentElement.scrollHeight") { [weak self] value, _ in
             guard let self else { return }
-            let height = (value as? Double).map { CGFloat($0) } ?? self.pageSize.height
-            self.render(pages: max(1, min(2000, Int((height / self.pageSize.height).rounded(.up)))), merged: PDFDocument(), index: 0)
+            let height = value as? Double ?? self.pageSize.height
+            let pages = height.isFinite ? Int(min(2000, max(1, (height / self.pageSize.height).rounded(.up)))) : 1
+            self.render(pages: pages, merged: PDFDocument(), index: 0)
         }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        done?(nil)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { done?(nil) }

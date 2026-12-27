@@ -2,15 +2,15 @@ import AppKit
 import Foundation
 
 extension AppState {
-    /// Copies unsaved text to the recovery folder two seconds after the last change; a saved or discarded
-    /// draft is removed at once, so a clean quit leaves nothing behind.
+    /// Дисковые копии записываются в одной очереди, чтобы сохранение не обогнало удаление черновика.
     func syncRecovery() {
         let live = Set(documents.compactMap { drafts[$0.id] == nil ? nil : $0.url.path })
-        for path in recoveryWritten.keys where !live.contains(path) {
-            recovery.remove(path: path)
+        for path in Array(recoveryWritten.keys) where !live.contains(path) {
+            removeRecovery(path: path)
             recoveryWritten[path] = nil
         }
         recoveryWork?.cancel()
+        recoveryWork = nil
         guard !live.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -18,29 +18,61 @@ extension AppState {
                 guard let text = self.drafts[doc.id] else { continue }
                 let path = doc.url.path
                 guard self.recoveryWritten[path] != text.hashValue else { continue }
-                self.recovery.save(path: path, text: text)
-                self.recoveryWritten[path] = text.hashValue
+                self.writeRecovery(path: path, text: text)
             }
         }
         recoveryWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
-    /// At launch: offers the text that was being edited when the app ended without saving.
-    func offerRecovery() {
-        let triage = recovery.triage()
-        triage.matching.forEach { recovery.remove(path: $0.path) }
+    func writeRecovery(path: String, text: String, immediately: Bool = false) {
+        let store = recovery
+        let fingerprint = text.hashValue
+        if immediately {
+            recoveryWritten[path] = recoveryQueue.sync { store.save(path: path, text: text) } ? fingerprint : nil
+        } else {
+            recoveryWritten[path] = fingerprint
+            recoveryQueue.async { [weak self] in
+                guard !store.save(path: path, text: text) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    if self?.recoveryWritten[path] == fingerprint { self?.recoveryWritten[path] = nil }
+                }
+            }
+        }
+    }
 
-        if !triage.recoverable.isEmpty {
+    private func removeRecovery(path: String) {
+        let store = recovery
+        recoveryQueue.async { store.remove(path: path) }
+    }
+
+    func flushRecovery() {
+        recoveryQueue.sync {}
+    }
+
+    /// Сканирование больших исходных файлов при запуске выполняется вне главной очереди.
+    func offerRecovery() {
+        let store = recovery
+        recoveryQueue.async { [weak self] in
+            let triage = store.triage()
+            triage.matching.forEach { store.remove(path: $0.path) }
+            DispatchQueue.main.async { [weak self] in self?.presentRecovery(triage) }
+        }
+    }
+
+    private func presentRecovery(_ triage: DraftStore.Triage) {
+        let active = Set(documents.compactMap { drafts[$0.id] == nil ? nil : $0.url.path })
+        let recoverable = triage.recoverable.filter { !active.contains($0.path) }
+        if !recoverable.isEmpty {
             let alert = NSAlert()
             alert.alertStyle = .informational
-            alert.messageText = L("Найдены несохранённые правки (файлов: %d).", triage.recoverable.count)
+            alert.messageText = L("Найдены несохранённые правки (файлов: %d).", recoverable.count)
             alert.informativeText = L("Приложение закрылось, не сохранив их. Восстановить?") + "\n\n"
-                + triage.recoverable.map { "• " + URL(fileURLWithPath: $0.path).lastPathComponent }.joined(separator: "\n")
+                + recoverable.map { "• " + URL(fileURLWithPath: $0.path).lastPathComponent }.joined(separator: "\n")
             alert.addButton(withTitle: L("Восстановить"))
             alert.addButton(withTitle: L("Удалить"))
             if alert.runModal() == .alertFirstButtonReturn {
-                for entry in triage.recoverable {
+                for entry in recoverable {
                     let url = URL(fileURLWithPath: entry.path)
                     open(urls: [url])
                     if let doc = documents.first(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) {
@@ -48,13 +80,13 @@ extension AppState {
                     }
                 }
             } else {
-                triage.recoverable.forEach { recovery.remove(path: $0.path) }
+                recoverable.forEach { removeRecovery(path: $0.path) }
             }
         }
 
         // Source files that are missing or temporarily unavailable (e.g. a disconnected external drive):
         // never delete their drafts automatically; let the user save a copy, keep the draft, or delete it.
-        for entry in triage.unavailable {
+        for entry in triage.unavailable where !active.contains(entry.path) {
             let url = URL(fileURLWithPath: entry.path)
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -74,7 +106,7 @@ extension AppState {
                     let enc = dest.pathExtension.lowercased() == "rtf" ? "RTF" : "UTF-8"
                     do {
                         try FileLoader.write(entry.text, to: dest, encoding: enc)
-                        recovery.remove(path: entry.path)
+                        removeRecovery(path: entry.path)
                         open(urls: [dest])
                         notify(L("Копия сохранена: %@", dest.lastPathComponent), symbol: "square.and.arrow.down")
                     } catch {
@@ -82,7 +114,7 @@ extension AppState {
                     }
                 }
             case .alertThirdButtonReturn:
-                recovery.remove(path: entry.path)
+                removeRecovery(path: entry.path)
             default:
                 break
             }
