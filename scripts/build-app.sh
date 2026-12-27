@@ -102,8 +102,10 @@ swiftc -O "${debug_flags[@]}" -parse-as-library -application-extension -target "
     Sources/Grizzly/Core/ContentsLister.swift Sources/Grizzly/Core/HTMLRenderer.swift
 sed "s|__VERSION__|$VERSION|" QuickLook/Info.plist > "$APPEX/Contents/Info.plist"
 if [[ "${GENERATE_DSYM:-0}" == 1 ]]; then
-    dsymutil "$APP/Contents/MacOS/Grizzly" -o "$OUT/Grizzly.app.dSYM"
-    dsymutil "$APPEX/Contents/MacOS/GrizzlyQuickLook" -o "$OUT/GrizzlyQuickLook.appex.dSYM"
+    # swiftc -g создаёт dSYM до удаления временных объектных файлов. Выносим его из подписываемого пакета.
+    rm -rf "$OUT/Grizzly.app.dSYM" "$OUT/GrizzlyQuickLook.appex.dSYM"
+    mv "$APP/Contents/MacOS/Grizzly.dSYM" "$OUT/Grizzly.app.dSYM"
+    mv "$APPEX/Contents/MacOS/GrizzlyQuickLook.dSYM" "$OUT/GrizzlyQuickLook.appex.dSYM"
     strip -S "$APP/Contents/MacOS/Grizzly"
     strip -S "$APPEX/Contents/MacOS/GrizzlyQuickLook"
 fi
