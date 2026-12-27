@@ -2,6 +2,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: Build and verify packages without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,7 +17,7 @@ concurrency:
 
 jobs:
   build-macos:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || inputs.build_only
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,7 +48,7 @@ jobs:
           if-no-files-found: error
 
   build-electron:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || inputs.build_only
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +74,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: electron/package-lock.json
-      - run: npm run ${{ matrix.script }} -- --publish never
+      - name: Install locked build dependencies
+        run: npm ci
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Run Electron smoke test on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npx --no-install electron --no-sandbox scripts/smoke.js ../samples/README.md ../samples/data.csv
+      - name: Build Electron package
+        run: npm run ${{ matrix.script }} -- --publish never
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
@@ -77,6 +90,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.ref == 'refs/heads/main' && !inputs.build_only
     needs: [build-macos, build-electron]
     runs-on: ubuntu-latest
     permissions:
