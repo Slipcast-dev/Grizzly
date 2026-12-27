@@ -8,7 +8,7 @@
   <key>CFBundleExecutable</key><string>GrizzlyQuickLook</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleShortVersionString</key><string>__VERSION__</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSExtension</key>
   <dict>
@@ -24,18 +24,9 @@
         <string>public.tab-separated-values-text</string>
         <string>com.apple.log</string>
         <string>public.folder</string>
-        <string>public.archive</string>
         <string>public.zip-archive</string>
         <string>public.tar-archive</string>
         <string>org.gnu.gnu-tar-archive</string>
-        <string>org.gnu.gnu-zip-tar-archive</string>
-        <string>org.7-zip.7-zip-archive</string>
-        <string>com.rarlab.rar-archive</string>
-        <string>com.apple.xar-archive</string>
-        <string>com.apple.installer-package-archive</string>
-        <string>com.apple.disk-image</string>
-        <string>com.apple.disk-image-udif</string>
-        <string>public.iso-image</string>
       </array>
       <key>QLIsDataBasedPreview</key><true/>
       <key>QLSupportsSearchableItems</key><false/>

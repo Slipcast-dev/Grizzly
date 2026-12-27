@@ -20,11 +20,10 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     private static func render(_ url: URL) throws -> String {
         let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         if isDir || ContentsLister.isContainer(url) {
-            do {
-                let listing = try ContentsLister.list(url)
+            if let listing = ContentsLister.quickLookListing(url, isDirectory: isDir) {
                 return HTMLRenderer.page(title: url.lastPathComponent,
                                          body: HTMLRenderer.contents(name: url.lastPathComponent, listing: listing))
-            } catch {
+            } else {
                 let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init)
                 return HTMLRenderer.page(title: url.lastPathComponent,
                                          body: HTMLRenderer.contentsUnavailable(name: url.lastPathComponent, size: fileSize))

@@ -1,4 +1,6 @@
 .DS_Store
+# Finder custom icon for the project folder
+/Icon?
 node_modules/
 dist/
 build/

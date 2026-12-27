@@ -3,7 +3,7 @@ import CryptoKit
 
 /// Crash recovery: unsaved text is copied to disk a moment after it is typed, one small JSON file per document, and
 /// removed as soon as the text is saved or discarded. After a crash the next launch finds what is left.
-final class DraftStore {
+final class DraftStore: Sendable {
     struct Entry: Codable, Equatable {
         let path: String
         let text: String
@@ -27,10 +27,16 @@ final class DraftStore {
         return directory.appendingPathComponent("\(digest).json")
     }
 
-    func save(path: String, text: String) {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let entry = Entry(path: path, text: text, date: Date())
-        if let data = try? JSONEncoder().encode(entry) { try? data.write(to: file(for: path), options: .atomic) }
+    @discardableResult
+    func save(path: String, text: String) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let entry = Entry(path: path, text: text, date: Date())
+            try JSONEncoder().encode(entry).write(to: file(for: path), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 
     func remove(path: String) { try? FileManager.default.removeItem(at: file(for: path)) }

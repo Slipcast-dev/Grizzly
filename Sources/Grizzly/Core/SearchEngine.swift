@@ -91,8 +91,9 @@ enum TextSearch {
                       options: SearchOptions = SearchOptions()) -> [Edit] {
         let found = matches(query, in: text, options)
         let chosen = only.map { found.indices.contains($0) ? [found[$0]] : [] } ?? found
+        let replacementPattern = options.regex ? expression(query, options) : nil
         return chosen.map { item in
-            if options.regex, let m = item.match, let re = expression(query, options) {
+            if let m = item.match, let re = replacementPattern {
                 return Edit(range: item.range, text: re.replacementString(for: m, in: text, offset: 0, template: template))
             }
             return Edit(range: item.range, text: template)

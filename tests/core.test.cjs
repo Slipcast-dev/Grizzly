@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'renderer', '
 const ctx = { crypto: { randomUUID: () => 'id' }, console };
 vm.createContext(ctx);
 // Top-level const/function declarations are exposed through a trailing expression.
-const api = vm.runInContext(`${src}\n({ fileTypeOf, baseName, MarkdownParser, CSV, makeDocument, plain, Syntax, fenceType, Searcher, LineEndings, TextSearch, Outline, LineDiff, triageRecovery })`, ctx);
+const api = vm.runInContext(`${src}\n({ fileTypeOf, baseName, MarkdownParser, parseInline, isRasterDataURL, countWords, CSV, makeDocument, plain, Syntax, fenceType, Searcher, LineEndings, TextSearch, Outline, LineDiff, triageRecovery })`, ctx);
 
 test('file types by extension', () => {
   assert.strictEqual(api.fileTypeOf('a/b/Notes.MD'), 'markdown');
@@ -326,4 +326,80 @@ test('callouts and footnotes parse cleanly in Markdown', () => {
   assert.strictEqual(blocks[0].kind, 'WARNING');
   assert.strictEqual(blocks[1].type, 'footnote');
   assert.strictEqual(blocks[1].id, '1');
+});
+
+test('Markdown tasks address the original line and preserve mixed line endings', () => {
+  const raw = '# Test\r\n\r\n- normal\r\n  + [ ]  First  \n* [X] Second\r\n\r\n```\r\n- [ ] code\r\n```';
+  const { normalized, endings } = api.LineEndings.parse(raw);
+  const list = api.MarkdownParser.parse(normalized.split('\n')).find((block) => block.type === 'bullets');
+  same(list.items, ['normal', 'First', 'Second']);
+  same([...list.tasks], [[1, { line: 3, checked: false }], [2, { line: 4, checked: true }]]);
+  const checked = api.MarkdownParser.toggleTask(normalized, 3, true);
+  assert.strictEqual(api.LineEndings.apply(checked, endings), raw.replace('  + [ ]', '  + [x]'));
+  assert.strictEqual(api.MarkdownParser.toggleTask(checked, 4, false), checked.replace('* [X]', '* [ ]'));
+  assert.strictEqual(api.MarkdownParser.toggleTask(checked, 2, true), checked);
+});
+
+test('Markdown images retain the target and search uses the alt text', () => {
+  const markdown = '![*cover*](images/cover.png "A title") with [^ref]';
+  const image = api.parseInline(markdown)[0];
+  assert.strictEqual(image.t, 'image');
+  assert.strictEqual(image.url, 'images/cover.png');
+  assert.strictEqual(api.plain(markdown), 'cover with [ref]');
+  assert.ok(api.isRasterDataURL('data:image/png;base64,QUJDRA=='));
+  assert.ok(!api.isRasterDataURL('data:image/svg+xml;base64,QUJDRA=='));
+  assert.ok(!api.isRasterDataURL('https://example.invalid/cover.png'));
+});
+
+test('word count preserves whitespace semantics without allocating a word array', () => {
+  for (const text of ['', '   \n\t', 'a b c', '\ufefffoo\u00a0bar\u2028baz', '🚲\nПривет\t world']) {
+    assert.strictEqual(api.countWords(text), text.split(/\s+/).filter(Boolean).length);
+  }
+});
+
+test('closing tabs releases only their caches, preserves the other tab and stops idle polling', async () => {
+  const renderer = path.join(__dirname, '..', 'electron', 'renderer');
+  const state = fs.readFileSync(path.join(renderer, 'state.js'), 'utf8');
+  const ui = fs.readFileSync(path.join(renderer, 'ui.js'), 'utf8');
+  const watched = [];
+  const cleared = [];
+  const c = {
+    window: { api: { watchFiles: (files) => watched.push(Array.from(files)) } },
+    clearTimeout: (id) => cleared.push(id),
+    setInterval: () => 99, clearInterval: (id) => cleared.push(id),
+  };
+  const app = vm.runInNewContext(src + '\n' + state + '\n' + ui + '\nApp', c);
+  const caches = vm.runInNewContext('({ editorHistory, editorMemory, csvState, scrollMemory })', c);
+  app.syncDirty = () => {};
+  app.confirmDiscard = async () => true;
+  const retained = { id: 'one', path: '/notes/one.md' };
+  const removed = { id: 'two', path: '/notes/two.md' };
+  app.documents = [retained, removed];
+  app.selection = retained.id;
+  app.syncWatchers();
+  for (const doc of app.documents) {
+    app.pinnedTabs.add(doc.id);
+    app.tailDocs.add(doc.id);
+    app.changedOnDisk.add(doc.id);
+    app.drafts.set(doc.id, 'draft');
+    app.draftBlocks.set(doc.id, {});
+    app.reloadSeq.set(doc.id, 1);
+    app.tagTimers.set(doc.id, doc.id);
+    caches.editorHistory.set(doc.id, {});
+    caches.editorMemory.set(doc.id, {});
+    caches.csvState.set(doc.id, {});
+    caches.scrollMemory.set(doc.id + ':reading', 6);
+  }
+  await app.closeOthers(retained.id);
+  for (const cache of [app.pinnedTabs, app.tailDocs, app.changedOnDisk, app.drafts, app.draftBlocks,
+    app.reloadSeq, app.tagTimers, caches.editorHistory, caches.editorMemory, caches.csvState]) {
+    assert.ok(cache.has(retained.id));
+    assert.ok(!cache.has(removed.id));
+  }
+  assert.ok(!caches.scrollMemory.has(removed.id + ':reading'));
+  assert.strictEqual(app.watchTimer, 99);
+  await app.close(retained.id);
+  assert.strictEqual(app.watchTimer, null);
+  assert.deepStrictEqual(watched, [[retained.path, removed.path], [retained.path], []]);
+  assert.deepStrictEqual(cleared, [removed.id, retained.id, 99]);
 });

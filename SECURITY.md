@@ -6,7 +6,7 @@ Only the latest release receives security fixes.
 
 | Version | Supported |
 |---|---|
-| 4.x (macOS and Windows), 1.x (Linux) | ✅ |
+| 4.2.0 (macOS, Windows and Linux) | ✅ |
 | older | ❌ |
 
 ## Reporting a vulnerability
@@ -31,3 +31,5 @@ require an attacker who already controls the user's machine.
 ## Verifying downloads
 
 Every release lists SHA-256 checksums. Verify them before running a downloaded file using `shasum -a 256 <file>` (macOS), `sha256sum <file>` (Linux), or `Get-FileHash <file> -Algorithm SHA256` (Windows PowerShell) — see [README.md](README.md).
+
+The release checksums verify download integrity. Automatic replacement also requires a verifiable publisher. Builds without a verifiable publisher are installed manually.

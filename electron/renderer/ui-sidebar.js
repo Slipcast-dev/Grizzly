@@ -245,7 +245,8 @@ function matchesQuery(file) {
   if (!q) return true;
   if (q.startsWith('#')) {
     const tag = Library.cleanTag(q);
-    return tag ? file.tags.some((x) => Searcher.nameMatches(x, tag)) : file.tags.length > 0;
+    const tags = [...file.tags, ...file.inlineTags];
+    return tag ? tags.some((x) => Searcher.nameMatches(x, tag)) : tags.length > 0;
   }
   return Searcher.nameMatches(file.name, q);
 }
@@ -445,7 +446,7 @@ function fileRow(file, showsDate = false) {
     },
     oncontextmenu: (e) => Menus.at(e, fileMenu(file)),
   },
-  missing ? icon('warning', 15) : typeIcon(file.type, 15),
+  missing ? icon('warning', 15) : typeIcon(fileTypeOf(file.path), 15),
   h('span', { class: 'grow ellipsis' }, file.name),
   showsDate && file.lastOpened ? h('span', { class: 'small muted' }, relativeTime(file.lastOpened)) : null,
   file.isFavorite ? h('span', { class: 'fav' }, icon('star', 12, true)) : null);
@@ -476,7 +477,7 @@ function fileMenu(file) {
     { label: t('Открыть'), action: () => App.openLibraryFile(file.id) },
     { label: t('Открыть справа'), action: () => App.openLibraryFile(file.id, true) },
     { label: t('Быстрый просмотр'), action: () => quickLook(file.id) },
-    { label: file.isFavorite ? t('Убрать из избранного') : t('Добавить в избранное'), action: () => { Library.toggleFavorite(file.id); notify(file.isFavorite ? t('Убрано из избранного.') : t('Добавлено в избранное.'), 'star'); } },
+    { label: file.isFavorite ? t('Убрать из избранного') : t('Добавить в избранное'), action: () => { Library.toggleFavorite(file.id); notify(file.isFavorite ? t('Добавлено в избранное.') : t('Убрано из избранного.'), 'star'); } },
     {
       label: t('Теги'),
       submenu: [

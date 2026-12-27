@@ -6,11 +6,17 @@ cd "$(dirname "$0")/.."
 # swiftc is used directly because `swift build` needs a full Xcode install (PlatformPath lookup fails with Command Line Tools only).
 # ARCH (arm64 | x86_64) and OUT override the defaults: the host architecture and build/.
 ARCH="${ARCH:-$(uname -m)}"
-APP="${OUT:-build}/Grizzly.app"
+OUT="${OUT:-build}"
+APP="$OUT/Grizzly.app"
+VERSION=$(tr -d '[:space:]' < VERSION)
+debug_flags=()
+if [[ "${GENERATE_DSYM:-0}" == 1 ]]; then
+    debug_flags=(-g)
+fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -target "$ARCH-apple-macos13.0" \
-    -o "$APP/Contents/MacOS/Grizzly" $(find Sources -name '*.swift') QuickLook/HTMLRenderer.swift
+swiftc -O "${debug_flags[@]}" -parse-as-library -target "$ARCH-apple-macos13.0" \
+    -o "$APP/Contents/MacOS/Grizzly" Sources/**/*.swift
 
 # Icon and translations (resources/en.lproj, resources/ru.lproj).
 cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
@@ -50,9 +56,9 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
   <key>CFBundleExecutable</key><string>Grizzly</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$(tr -d "[:space:]" < VERSION)</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>GrizzlyCodename</key><string>$(tr -d "[:space:]" < CODENAME)</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Slipcast-dev. All rights reserved.</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -87,15 +93,20 @@ EOF
 # Quick Look extension (Space in Finder). Sandboxed, as the system requires for app extensions.
 APPEX="$APP/Contents/PlugIns/GrizzlyQuickLook.appex"
 mkdir -p "$APPEX/Contents/MacOS"
-swiftc -O -parse-as-library -application-extension -target "$ARCH-apple-macos13.0" \
+swiftc -O "${debug_flags[@]}" -parse-as-library -application-extension -target "$ARCH-apple-macos13.0" \
     -module-name GrizzlyQuickLook -Xlinker -e -Xlinker _NSExtensionMain \
     -framework QuickLookUI \
     -o "$APPEX/Contents/MacOS/GrizzlyQuickLook" \
     QuickLook/*.swift Sources/Grizzly/Core/FileLoader.swift Sources/Grizzly/Core/FileType.swift \
     Sources/Grizzly/Core/CSVTable.swift Sources/Grizzly/Core/MarkdownParser.swift \
-    Sources/Grizzly/Core/ContentsLister.swift
-VERSION=$(sed -n 's|.*<key>CFBundleShortVersionString</key><string>\(.*\)</string>.*|\1|p' "$APP/Contents/Info.plist")
+    Sources/Grizzly/Core/ContentsLister.swift Sources/Grizzly/Core/HTMLRenderer.swift
 sed "s|__VERSION__|$VERSION|" QuickLook/Info.plist > "$APPEX/Contents/Info.plist"
+if [[ "${GENERATE_DSYM:-0}" == 1 ]]; then
+    dsymutil "$APP/Contents/MacOS/Grizzly" -o "$OUT/Grizzly.app.dSYM"
+    dsymutil "$APPEX/Contents/MacOS/GrizzlyQuickLook" -o "$OUT/GrizzlyQuickLook.appex.dSYM"
+    strip -S "$APP/Contents/MacOS/Grizzly"
+    strip -S "$APPEX/Contents/MacOS/GrizzlyQuickLook"
+fi
 codesign --force --sign - --entitlements QuickLook/QuickLook.entitlements "$APPEX" >/dev/null
 
 codesign --force --sign - "$APP" >/dev/null

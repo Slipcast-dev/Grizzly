@@ -574,10 +574,11 @@ extension RichFormat {
     }
 
     /// Formatting marks with nothing between them (left behind when the last character of a bold word is deleted).
+    private static let emptyMarkPattern = try! NSRegularExpression(pattern: "\\*\\*\\*\\*|~~~~|<u></u>|<mark class=\"(?:violet|pink|orange|mint|blue)\"></mark>")
+
     static func emptyMarks(in text: String) -> [NSRange] {
-        guard let re = try? NSRegularExpression(pattern: "\\*\\*\\*\\*|~~~~|<u></u>|<mark class=\"(?:violet|pink|orange|mint|blue)\"></mark>") else { return [] }
         let ns = text as NSString
-        return re.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range).filter { r in
+        return emptyMarkPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range).filter { r in
             // A line made of only `****` is a divider, not an empty bold.
             let line = ns.substring(with: ns.lineRange(for: r)).trimmingCharacters(in: .whitespacesAndNewlines)
             return line != "****"

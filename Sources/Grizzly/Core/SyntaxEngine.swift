@@ -279,35 +279,35 @@ enum SyntaxEngine {
         var state = 0
         for line in lines {
             out.append(state)
-            state = scan(Array(line.utf16), lang, state).next
+            state = scanLine(line, lang, state, collectSpans: false).next
         }
         return out
     }
 
     static func spans(_ line: String, type: FileType, state: Int = 0) -> (spans: [Span], next: Int) {
-        let u = Array(line.utf16)
+        let ns = line as NSString
+        let count = ns.length
+        let canHighlight = count > 0 && count <= maxLength
         var spans: [Span] = []
         var next = 0
-        var ruleList: [Rule]
-        var claimed = [Bool](repeating: false, count: u.count)
+        let ruleList: [Rule]
 
         if let lang = codeLangs[type] {
-            let scanned = scan(u, lang, state)
+            let scanned = scanLine(line, lang, state, collectSpans: canHighlight)
             next = scanned.next
-            guard u.count <= maxLength, !u.isEmpty else { return ([], next) }
-            for s in scanned.spans {
-                for k in s.range.location..<(s.range.location + s.range.length) { claimed[k] = true }
-            }
+            guard canHighlight else { return ([], next) }
             spans = scanned.spans
             ruleList = lang.rules
-        } else if let list = rules[type] {
-            guard u.count <= maxLength, !u.isEmpty else { return ([], 0) }
+        } else if canHighlight, let list = rules[type] {
             ruleList = list
         } else {
             return ([], 0)
         }
 
-        let ns = line as NSString
+        var claimed = [Bool](repeating: false, count: count)
+        for span in spans {
+            for index in span.range.location..<NSMaxRange(span.range) { claimed[index] = true }
+        }
         let full = NSRange(location: 0, length: ns.length)
         for rule in ruleList {
             rule.regex.enumerateMatches(in: line, options: [], range: full) { match, _, _ in
@@ -330,28 +330,40 @@ enum SyntaxEngine {
 
     // MARK: Scanner
 
-    private static func scan(_ u: [UInt16], _ lang: CodeLang, _ start: Int) -> (spans: [Span], next: Int) {
+    private static func scanLine(_ line: String, _ lang: CodeLang, _ start: Int,
+                                 collectSpans: Bool) -> (spans: [Span], next: Int) {
+        let units = line.utf16
+        if units.count <= maxLength {
+            let copy = Array(units)
+            return scan(copy.count, { copy[$0] }, lang, start, collectSpans: collectSpans)
+        }
+        // Состояние комментариев и строк сохраняется даже на длинных строках без подсветки.
+        let source = line as NSString
+        return scan(source.length, { source.character(at: $0) }, lang, start, collectSpans: false)
+    }
+
+    private static func scan(_ n: Int, _ unit: (Int) -> UInt16, _ lang: CodeLang, _ start: Int,
+                             collectSpans: Bool) -> (spans: [Span], next: Int) {
         var spans: [Span] = []
         var state = start
         var i = 0
-        let n = u.count
 
         func matches(_ pattern: [UInt16], _ at: Int) -> Bool {
             guard !pattern.isEmpty, at + pattern.count <= n else { return false }
-            for k in 0..<pattern.count where u[at + k] != pattern[k] { return false }
+            for k in 0..<pattern.count where unit(at + k) != pattern[k] { return false }
             return true
         }
         func find(_ pattern: [UInt16], from: Int, escapes: Bool) -> Int? {
             var j = from
             while j + pattern.count <= n {
-                if escapes && u[j] == 92 { j += 2; continue }
+                if escapes && unit(j) == 92 { j += 2; continue }
                 if matches(pattern, j) { return j }
                 j += 1
             }
             return nil
         }
         func add(_ from: Int, _ to: Int, _ role: SyntaxRole) {
-            if to > from { spans.append(Span(range: NSRange(location: from, length: to - from), role: role)) }
+            if collectSpans && to > from { spans.append(Span(range: NSRange(location: from, length: to - from), role: role)) }
         }
 
         while i < n {
@@ -385,10 +397,10 @@ enum SyntaxEngine {
                 add(i, n, .comment)
                 break
             }
-            if lang.quotes.contains(u[i]) {
-                let q = u[i]
+            if lang.quotes.contains(unit(i)) {
+                let q = unit(i)
                 var j = i + 1
-                while j < n && u[j] != q { j += u[j] == 92 ? 2 : 1 }
+                while j < n && unit(j) != q { j += unit(j) == 92 ? 2 : 1 }
                 let end = min(j + 1, n)
                 add(i, end, .string)
                 i = end

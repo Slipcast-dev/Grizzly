@@ -8,19 +8,37 @@ cd "$(dirname "$0")/.."
 
 OUT="${OUT:-build}"
 APP="$OUT/Grizzly.app"
-[[ -d "$APP" ]] || ./scripts/build-app.sh
+VERSION=$(tr -d '[:space:]' < VERSION)
+REQUESTED_ARCH="${ARCH:-$(uname -m)}"
+case "$REQUESTED_ARCH" in
+    arm64) BUILD_ARCH=arm64; DMG_ARCH=arm64 ;;
+    x86_64|x64) BUILD_ARCH=x86_64; DMG_ARCH=x64 ;;
+    *) printf 'Unsupported architecture: %s\n' "$REQUESTED_ARCH" >&2; exit 1 ;;
+esac
+app_version() { /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist"; }
+if [[ ! -d "$APP" ]] || [[ "$(app_version)" != "$VERSION" ]] ||
+   [[ "$(lipo -archs "$APP/Contents/MacOS/Grizzly")" != "$BUILD_ARCH" ]]; then
+    ARCH="$BUILD_ARCH" OUT="$OUT" ./scripts/build-app.sh
+fi
 
-VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
-DMG="$OUT/Grizzly-$VERSION${ARCH:+-$ARCH}.dmg"
+DMG="$OUT/Grizzly-$VERSION-$DMG_ARCH.dmg"
 STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
+DMG_WORK=""
+trap 'rm -rf "$STAGE" "$DMG_WORK"' EXIT
+DMG_WORK=$(mktemp -d "$OUT/.grizzly-dmg.XXXXXX")
+CANDIDATE="$DMG_WORK/${DMG:t}"
 
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+    APPEX="$APP/Contents/PlugIns/GrizzlyQuickLook.appex"
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" \
+        --entitlements QuickLook/QuickLook.entitlements "$APPEX"
     codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
 fi
 
+codesign --verify --deep --strict "$APP"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+if [[ -z "${SIGN_IDENTITY:-}" || -z "${NOTARY_PROFILE:-}" ]]; then
 cat > "$STAGE/Как открыть первый раз.txt" <<'EOF'
 Перетащите Grizzly в папку Applications.
 
@@ -39,16 +57,18 @@ For Finder Quick Look, enable "Grizzly Quick Look" in:
 System Settings → Login Items & Extensions → Quick Look
 (after an update, run `qlmanage -r` if needed).
 EOF
+fi
 
-rm -f "$DMG"
-hdiutil create -volname "Grizzly" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Grizzly" -srcfolder "$STAGE" -format UDZO "$CANDIDATE" >/dev/null
 
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
-    codesign --force --sign "$SIGN_IDENTITY" "$DMG"
+    codesign --force --sign "$SIGN_IDENTITY" "$CANDIDATE"
     if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-        xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
-        xcrun stapler staple "$DMG"
+        xcrun notarytool submit "$CANDIDATE" --keychain-profile "$NOTARY_PROFILE" --wait
+        xcrun stapler staple "$CANDIDATE"
     fi
 fi
 
+hdiutil verify "$CANDIDATE" >/dev/null
+mv -f "$CANDIDATE" "$DMG"
 echo "Built $DMG"

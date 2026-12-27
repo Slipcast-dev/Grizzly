@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 swiftc -O -o "$OUT/swift-tests" \
-    tests/swift/main.swift QuickLook/HTMLRenderer.swift Sources/Grizzly/Core/FileLoader.swift \
-    Sources/Grizzly/Core/FileType.swift Sources/Grizzly/Core/Updater.swift Sources/Grizzly/Core/SyntaxEngine.swift Sources/Grizzly/Library/LibraryStore.swift Sources/Grizzly/Core/CSVTable.swift Sources/Grizzly/Core/MarkdownParser.swift Sources/Grizzly/Core/InlineMarkup.swift Sources/Grizzly/Core/RichFormat.swift Sources/Grizzly/Core/Attachments.swift Sources/Grizzly/Core/ContentsLister.swift Sources/Grizzly/Core/SearchEngine.swift Sources/Grizzly/Core/DraftStore.swift Sources/Grizzly/Core/LineEndings.swift Sources/Grizzly/Core/Outline.swift Sources/Grizzly/Core/LineDiff.swift 2>&1 | tail -20
+    tests/swift/main.swift Sources/Grizzly/App/FileWatcher.swift Sources/Grizzly/Core/HTMLRenderer.swift Sources/Grizzly/Core/FileLoader.swift \
+    Sources/Grizzly/Core/FileType.swift Sources/Grizzly/Core/Updater.swift Sources/Grizzly/Core/SyntaxEngine.swift Sources/Grizzly/Library/LibraryStore.swift Sources/Grizzly/Core/CSVTable.swift Sources/Grizzly/Core/MarkdownParser.swift Sources/Grizzly/Core/InlineMarkup.swift Sources/Grizzly/Core/RichFormat.swift Sources/Grizzly/Core/Attachments.swift Sources/Grizzly/Core/ContentsLister.swift Sources/Grizzly/Core/SearchEngine.swift Sources/Grizzly/Core/DraftStore.swift Sources/Grizzly/Core/LineEndings.swift Sources/Grizzly/Core/Outline.swift Sources/Grizzly/Core/LineDiff.swift
 "$OUT/swift-tests"
 node --test tests/*.test.cjs
