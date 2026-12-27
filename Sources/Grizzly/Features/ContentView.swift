@@ -11,11 +11,9 @@ struct ContentView: View {
 
         NavigationSplitView {
             SidebarView()
-                .id(prefs.uiFontKey)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
         } detail: {
             DetailView(fontSize: CGFloat(prefs.fontSize))
-                .id(prefs.uiFontKey)
                 .background(theme.background)
         }
         .environment(\.font, AppFont.body)

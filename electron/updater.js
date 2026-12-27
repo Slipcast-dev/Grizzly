@@ -50,7 +50,9 @@ function parseRelease(json, suffix = ASSET_SUFFIX) {
   const notes = typeof json.body === 'string' ? json.body : '';
   for (const asset of Array.isArray(json.assets) ? json.assets : []) {
     if (typeof asset.name !== 'string' || !asset.name.endsWith(suffix)) continue;
-    if (!isTrustedDownload(asset.browser_download_url)) continue;
+    if (path.basename(asset.name) !== asset.name || !/^v?\d+\.\d+\.\d+$/i.test(json.tag_name)) continue;
+    const expectedURL = `https://github.com/${REPOSITORY}/releases/download/${json.tag_name}/${encodeURIComponent(asset.name)}`;
+    if (asset.browser_download_url !== expectedURL) continue;
     return {
       version: normalize(json.tag_name), notes, assetName: asset.name, assetURL: asset.browser_download_url,
       sha256: checksumInNotes(notes, asset.name),
@@ -59,25 +61,32 @@ function parseRelease(json, suffix = ASSET_SUFFIX) {
   return null;
 }
 
+function assetSuffix(platform, appImage) {
+  if (platform !== 'linux') return ASSET_SUFFIX;
+  return appImage ? '.AppImage' : '.deb';
+}
+
 async function fetchLatest(currentVersion) {
   const res = await fetch(LATEST_URL, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Grizzly/${currentVersion}` },
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-  const suffix = process.platform === 'linux' ? '.AppImage' : ASSET_SUFFIX;
+  const suffix = assetSuffix(process.platform, process.env.APPIMAGE);
   return parseRelease(await res.json(), suffix);
 }
 
 const MAX_DOWNLOAD = 500 * 1024 * 1024;
 
 /** Follows redirects by hand so that every hop stays on a trusted GitHub host. */
-async function fetchTrusted(url, headers) {
+async function fetchTrusted(url, headers, signal) {
   for (let hop = 0; hop < 5; hop++) {
     if (!isTrustedDownload(url)) throw new Error('untrusted download address');
-    const res = await fetch(url, { headers, redirect: 'manual' });
+    const res = await fetch(url, { headers, redirect: 'manual', signal });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-      url = new URL(res.headers.get('location'), url).href;
+      const redirect = new URL(res.headers.get('location'), url).href;
+      await res.body?.cancel();
+      url = redirect;
       continue;
     }
     return res;
@@ -95,81 +104,117 @@ function hashFile(file) {
   });
 }
 
-/** Downloads the release file into a temporary folder, reporting progress. A dropped connection is retried and
- *  continues where it stopped (HTTP Range). A published SHA-256 is mandatory and checked over the finished file. */
-async function download(release, currentVersion, onProgress) {
+/**
+ * Загружает артефакт с ограничением времени на попытку. Повторяет временные сбои, дописывая
+ * только диапазон с подтверждённым смещением. При любой окончательной ошибке папка удаляется.
+ */
+async function download(release, currentVersion, onProgress, directory = os.tmpdir()) {
   if (!isTrustedDownload(release.assetURL)) throw new Error('untrusted download address');
-  if (!release.sha256) throw Object.assign(new Error('no checksum published for this release'), { code: 'ENOCHECKSUM' });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grizzly-update-'));
-  const file = path.join(dir, path.basename(release.assetName));
-  const fail = (err) => { fs.rmSync(dir, { recursive: true, force: true }); throw err; };
-  let received = 0;
-  let total = 0;
-  let finished = false;
-  let lastError = null;
-
-  for (let attempt = 0; attempt < 5 && !finished; attempt++) {
-    if (attempt) await sleep(attempt * 1500);
-    try {
-      const headers = { 'User-Agent': `Grizzly/${currentVersion}` };
-      if (received) headers.Range = `bytes=${received}-`;
-      const res = await fetchTrusted(release.assetURL, headers);
-      if (!(res.status === 200 || res.status === 206) || !res.body) throw new Error(`download failed (${res.status})`);
-      if (res.status === 200) received = 0; // the server sent the whole file again
-      const length = Number(res.headers.get('content-length')) || 0;
-      total = received + length;
-      if (total > MAX_DOWNLOAD) throw Object.assign(new Error('download too large'), { code: 'ETOOLARGE' });
-      const out = fs.createWriteStream(file, { flags: received ? 'a' : 'w' });
-      let writeError = null; // a full disk must fail the download, not crash the app or hang on 'drain'
-      out.on('error', (err) => { writeError = err; });
-      try {
-        for await (const chunk of res.body) {
-          if (writeError) throw writeError;
-          received += chunk.length;
-          if (received > MAX_DOWNLOAD) throw Object.assign(new Error('download too large'), { code: 'ETOOLARGE' });
-          if (!out.write(chunk)) {
-            await new Promise((r) => {
-              const done = () => { out.off('drain', done); out.off('error', done); r(); };
-              out.once('drain', done); out.once('error', done);
-            });
-          }
-          if (total) onProgress(received / total);
-        }
-      } finally {
-        await new Promise((resolve) => out.end(resolve));
-      }
-      if (writeError) throw writeError;
-      if (length && received !== total) throw new Error('connection lost');
-      finished = true;
-    } catch (err) {
-      if (err.code === 'ETOOLARGE' || err.code === 'ENOSPC' || err.message === 'untrusted download address') fail(err);
-      lastError = err;
-      // Keep only what was really written, so the next attempt resumes from there.
-      try { received = fs.statSync(file).size; } catch { received = 0; }
-    }
+  if (!/^[0-9a-f]{64}$/.test(release.sha256 || '')) throw Object.assign(new Error('no checksum published for this release'), { code: 'ENOCHECKSUM' });
+  if (typeof release.assetName !== 'string' || !/^[a-zA-Z0-9_.-]+(?:-portable\.exe|\.AppImage|\.deb)$/.test(release.assetName)) {
+    throw Object.assign(new Error('unexpected release filename'), { code: 'EASSET' });
   }
-  if (!finished) fail(Object.assign(new Error(lastError ? lastError.message : 'download failed'), { code: 'ENETWORK' }));
-  if ((await hashFile(file)) !== release.sha256) fail(Object.assign(new Error('checksum mismatch'), { code: 'ECHECKSUM' }));
-  return file;
+  await fs.promises.mkdir(directory, { recursive: true });
+  const dir = await fs.promises.mkdtemp(path.join(directory, 'grizzly-update-'));
+  const file = path.join(dir, release.assetName);
+  let received = 0;
+  let lastError;
+  let verified = false;
+
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt) await sleep(attempt * 1500);
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
+      try {
+        const headers = { 'User-Agent': `Grizzly/${currentVersion}`, 'Accept-Encoding': 'identity' };
+        if (received) headers.Range = `bytes=${received}-`;
+        const res = await fetchTrusted(release.assetURL, headers, signal);
+        if (!(res.status === 200 || res.status === 206) || !res.body) throw new Error(`download failed (${res.status})`);
+
+        let total = Number(res.headers.get('content-length')) || 0;
+        if (res.status === 200) received = 0;
+        else {
+          const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') || '');
+          if (!range || Number(range[1]) !== received || Number(range[2]) + 1 !== Number(range[3])) {
+            throw new Error('unexpected download range');
+          }
+          total = Number(range[3]);
+        }
+        if (total > MAX_DOWNLOAD) throw Object.assign(new Error('download too large'), { code: 'ETOOLARGE' });
+
+        const handle = await fs.promises.open(file, received ? 'a' : 'w', 0o600);
+        try {
+          for await (const chunk of res.body) {
+            if (received + chunk.length > MAX_DOWNLOAD) throw Object.assign(new Error('download too large'), { code: 'ETOOLARGE' });
+            await handle.writeFile(chunk);
+            received += chunk.length;
+            if (total) onProgress(Math.min(1, received / total));
+          }
+        } finally { await handle.close(); }
+
+        if (total && received !== total) throw new Error('connection lost');
+        if ((await hashFile(file)) !== release.sha256) throw Object.assign(new Error('checksum mismatch'), { code: 'ECHECKSUM' });
+        verified = true;
+        return file;
+      } catch (err) {
+        if (['ETOOLARGE', 'ENOSPC', 'ECHECKSUM', 'EACCES'].includes(err.code) || err.message === 'untrusted download address') throw err;
+        lastError = err;
+        try { received = (await fs.promises.stat(file)).size; } catch { received = 0; }
+      } finally { controller.abort(); }
+    }
+    throw Object.assign(new Error(lastError?.message || 'download failed'), { code: 'ENETWORK' });
+  } finally {
+    if (!verified) await removeDownload(file);
+  }
 }
 
-/** Windows batch script: waits until the running exe can be replaced (it is locked while the app runs), swaps it, starts it. */
-const REPLACE_SCRIPT = [
-  '@echo off',
-  'set "SRC=%~1"',
-  'set "DST=%~2"',
-  'set /a n=0',
-  ':retry',
-  'move /Y "%SRC%" "%DST%" >nul 2>&1',
-  'if not errorlevel 1 goto done',
-  'set /a n+=1',
-  'if %n% GEQ 90 exit /b 1',
-  'timeout /t 1 /nobreak >nul',
-  'goto retry',
-  ':done',
-  'start "" "%DST%"',
-  '(goto) 2>nul & del "%~f0"',
-  '',
-].join('\r\n');
+async function removeDownload(file) {
+  try { await fs.promises.rm(path.dirname(file), { recursive: true, force: true }); }
+  catch (err) { console.warn('Grizzly could not remove a temporary update:', err.code || err.name); }
+}
 
-module.exports = { REPOSITORY, ASSET_SUFFIX, normalize, isNewer, isTrustedDownload, checksumInNotes, parseRelease, fetchLatest, download, REPLACE_SCRIPT };
+// Сценарий запускается напрямую через PowerShell с отдельными параметрами, без cmd.exe.
+const REPLACE_SCRIPT = String.raw`param([string]$Source, [string]$Target, [int]$AppPID)
+$ErrorActionPreference = 'Stop'
+$stage = Join-Path ([System.IO.Path]::GetDirectoryName($Target)) ('.grizzly-' + [guid]::NewGuid() + '.exe')
+$backup = $stage + '.old'
+$installed = $false
+try {
+    $running = Get-Process -Id $AppPID -ErrorAction SilentlyContinue
+    if ($running -and -not $running.WaitForExit(90000)) { throw 'Grizzly did not exit.' }
+    [System.IO.File]::Copy($Source, $stage)
+    for ($attempt = 0; $attempt -lt 15; $attempt++) {
+        try {
+            [System.IO.File]::Replace($stage, $Target, $backup)
+            $installed = $true
+            break
+        } catch [System.IO.IOException] {
+            if ($attempt -eq 14) { throw }
+            Start-Sleep -Seconds 1
+        }
+    }
+    Start-Process -FilePath $Target
+} catch {
+    if ($installed -and [System.IO.File]::Exists($backup)) {
+        [System.IO.File]::Replace($backup, $Target, $null)
+        $installed = $false
+    }
+    if ([System.IO.File]::Exists($Target)) { Start-Process -FilePath $Target }
+    if ([System.IO.File]::Exists($Source)) {
+        Start-Process -FilePath explorer.exe -ArgumentList ('/select,"' + $Source + '"')
+    }
+    exit 1
+} finally {
+    Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue
+    if ($installed) { Remove-Item -LiteralPath $backup, $Source -Force -ErrorAction SilentlyContinue }
+    $dir = Split-Path -LiteralPath $PSCommandPath
+    if ($installed) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    else { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }
+}
+`;
+
+module.exports = {
+  REPOSITORY, ASSET_SUFFIX, normalize, isNewer, isTrustedDownload, checksumInNotes,
+  parseRelease, assetSuffix, fetchLatest, download, removeDownload, REPLACE_SCRIPT,
+};

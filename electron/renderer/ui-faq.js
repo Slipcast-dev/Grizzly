@@ -73,8 +73,8 @@ const FAQ_CATEGORIES = [
       {
         q: { ru: 'Списки задач и проверка орфографии', en: 'Task lists and spellcheck' },
         a: {
-          ru: '• В режиме чтения галочки списков задач (- [ ] / - [x]) кликабельны и сохраняются прямо в файл. Выполненные задачи могут автоматически переноситься в конец списка (Настройки → Текст).\n• Проверка орфографии (русский и английский) работает в режиме правки с подсказками в контекстном меню.',
-          en: '• In Reading mode, task checkboxes (- [ ] / - [x]) are clickable and write directly back to the file. Completed tasks can automatically move to the bottom of the list (Settings → Text).\n• Spellcheck (Russian and English) highlights mistakes in Edit mode with suggestions in the context menu.',
+          ru: '• В режиме чтения галочки списков задач (- [ ] / - [x]) кликабельны и сохраняются прямо в файл. Если в документе уже были несохранённые изменения, галочка добавляется в черновик.\n• Проверка орфографии (русский и английский) работает в режиме правки с подсказками в контекстном меню.',
+          en: '• In Reading mode, task checkboxes (- [ ] / - [x]) are clickable and write directly back to the file. If the document already has unsaved edits, checkbox changes are added to the draft.\n• Spellcheck (Russian and English) highlights mistakes in Edit mode with suggestions in the context menu.',
         },
       },
     ],

@@ -56,6 +56,7 @@ struct EditorView: View {
                 theme: theme,
                 background: NSColor(theme.background),
                 find: highlight,
+                findHits: state.editorFindHits(for: doc, query: highlight?.query),
                 scrollTarget: isScrollTarget ? state.scrollTarget : nil,
                 initialScrollID: state.scrollTarget?.id,
                 numbers: numbers,
@@ -66,7 +67,7 @@ struct EditorView: View {
                 onFocus: onFocus,
                 documentURL: doc.url,
                 styleKey: "\(prefs.themeID)|\(prefs.wantsDark)|\(prefs.syntaxEnabled)|\(prefs.syntaxOff.sorted().joined(separator: ","))|\(prefs.fontName)|\(size)")
-                .id("\(doc.id)-\(isLive)-\(prose)-\(numbers != nil)")
+                .id("\(doc.id)-\(isLive)-\(prose)")
         }
     }
 
@@ -112,6 +113,7 @@ private struct EditorTextView: NSViewRepresentable {
     let theme: Theme
     let background: NSColor
     let find: SearchHighlight?
+    let findHits: [TextSearch.Hit]?
     /// Set when this pane should jump to the current hit; compared by id with the last one handled.
     let scrollTarget: ScrollTarget?
     let initialScrollID: UUID?
@@ -260,11 +262,13 @@ private struct EditorTextView: NSViewRepresentable {
         let text = view.string
         guard text.utf16.count <= 200_000 else { return }
         let lines = text.components(separatedBy: "\n")
-        let states = SyntaxEngine.states(lines, type: type)
         storage.beginEditing()
         var offset = 0
-        for (i, line) in lines.enumerated() {
-            for span in SyntaxEngine.spans(line, type: type, state: states.isEmpty ? 0 : states[i]).spans {
+        var state = 0
+        for line in lines {
+            let styled = SyntaxEngine.spans(line, type: type, state: state)
+            state = styled.next
+            for span in styled.spans {
                 let range = NSRange(location: offset + span.range.location, length: span.range.length)
                 storage.addAttribute(.foregroundColor, value: NSColor(Syntax.color(span.role, theme)), range: range)
             }
@@ -461,35 +465,50 @@ private struct EditorTextView: NSViewRepresentable {
 
         /// Paints every hit of the find query (temporary attributes: they never become part of the text),
         /// marks the current one and scrolls to it when asked to.
+        private var findCache: (query: String, options: SearchOptions, text: String, hits: [TextSearch.Hit])?
+
         func applyFind(to view: NSTextView) {
             guard let layout = view.layoutManager else { return }
             let query = parent.find?.query ?? ""
             let text = view.string
             let current = parent.find?.current
-            let key = "\(query)|\(Searcher.options.key)|\(current.map { "\($0.unit):\($0.occurrence)" } ?? "-")|\(text.hashValue)"
+            let options = Searcher.options
+            let hits: [TextSearch.Hit]
+            if query.isEmpty {
+                hits = []
+                findCache = nil
+            } else if let supplied = parent.findHits {
+                hits = supplied
+                findCache = nil
+            } else if let cached = findCache, cached.query == query, cached.options == options, cached.text == text {
+                hits = cached.hits
+            } else {
+                hits = TextSearch.locate(query, in: text, options: options)
+                findCache = (query, options, text, hits)
+            }
+            let key = "\(query)|\(options.key)|\(current.map { "\($0.unit):\($0.occurrence)" } ?? "-")|\(text.hashValue)|\(parent.styleKey)"
 
             if key != paintedKey {
                 paintedKey = key
                 let full = NSRange(location: 0, length: (text as NSString).length)
                 layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
-                if !query.isEmpty {
-                    for hit in TextSearch.locate(query, in: text, options: Searcher.options) {
-                        let isCurrent = current == SearchMatch(unit: hit.unit, occurrence: hit.occurrence)
-                        layout.addTemporaryAttribute(
-                            .backgroundColor,
-                            value: NSColor(isCurrent ? parent.theme.currentMatch : parent.theme.match),
-                            forCharacterRange: hit.range)
-                    }
+                for hit in hits {
+                    let isCurrent = current == SearchMatch(unit: hit.unit, occurrence: hit.occurrence)
+                    layout.addTemporaryAttribute(
+                        .backgroundColor,
+                        value: NSColor(isCurrent ? parent.theme.currentMatch : parent.theme.match),
+                        forCharacterRange: hit.range)
                 }
             }
 
             if let target = parent.scrollTarget, target.id != handledScroll {
                 handledScroll = target.id
-                if let current, current.unit == target.unit, let range = Self.range(of: current, query: query, in: text) {
+                if let current, current.unit == target.unit,
+                   let range = hits.first(where: { $0.unit == current.unit && $0.occurrence == current.occurrence })?.range {
                     view.scrollRangeToVisible(range)
                     view.showFindIndicator(for: range)
                 } else {
-                    // A bookmark: go to the start of the line.
+                    // Переход к закладке или строке без совпадения поиска.
                     let lines = text.components(separatedBy: "\n")
                     if lines.indices.contains(target.unit) {
                         let offset = lines[..<target.unit].reduce(0) { $0 + $1.utf16.count + 1 }
@@ -498,11 +517,6 @@ private struct EditorTextView: NSViewRepresentable {
                     }
                 }
             }
-        }
-
-        static func range(of match: SearchMatch, query: String, in text: String) -> NSRange? {
-            TextSearch.locate(query, in: text, options: Searcher.options)
-                .first { $0.unit == match.unit && $0.occurrence == match.occurrence }?.range
         }
 
         var handledEdit: UUID?

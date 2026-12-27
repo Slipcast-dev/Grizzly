@@ -93,42 +93,60 @@ function replaceFileIfUnchanged(file, data, expectedMtimeMs) {
   replaceFile(file, data);
 }
 
+/** Проверяет наличие даже висячего симлинка. Ошибки доступа остаются отличимы от отсутствия. */
+async function pathExists(file) {
+  try { await fs.promises.lstat(file); return true; } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    return false;
+  }
+}
+
 /** Async version of isModifiedOnDisk. */
 async function isModifiedOnDiskAsync(file, expectedMtimeMs) {
   if (expectedMtimeMs == null) return false;
   try {
     const stat = await fs.promises.stat(file);
     return Math.abs(stat.mtimeMs - expectedMtimeMs) > 0.5;
-  } catch {
-    return false;
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    return true;
   }
 }
 
-/** Async atomic file replacement preserving symlinks and permissions. Never falls back to in-place truncation. */
-async function replaceFileAsync(file, data) {
-  let target = file;
-  try { target = await fs.promises.realpath(file); } catch { /* a new file */ }
-  let stat = null;
-  try { stat = await fs.promises.stat(target); } catch { /* new file */ }
-  if (!stat) { await fs.promises.writeFile(target, data); return; }
-  const mode = stat.mode & 0o7777;
-  const temp = path.join(path.dirname(target), `.grizzly-${crypto.randomUUID()}.tmp`);
+/** Записывает через приватный временный файл, чтобы не оставлять частично сохранённый JSON. */
+async function writeAtomic(file, data, mode = 0o600) {
+  const temp = path.join(path.dirname(file), `.grizzly-${crypto.randomUUID()}.tmp`);
   try {
-    await fs.promises.writeFile(temp, data, { mode });
+    await fs.promises.writeFile(temp, data, { mode, flag: 'wx' });
     await fs.promises.chmod(temp, mode);
-    await fs.promises.rename(temp, target);
-  } catch (err) {
-    try { await fs.promises.rm(temp, { force: true }); } catch { /* ignore */ }
-    throw err;
+    await fs.promises.rename(temp, file);
+  } finally { await fs.promises.rm(temp, { force: true }).catch(() => {}); }
+}
+
+/** Async atomic file replacement. Main передаёт уже проверенный путь и запрещает разрешать его повторно. */
+async function replaceFileAsync(file, data, resolveLinks = true) {
+  let target = file;
+  if (resolveLinks) {
+    try { target = await fs.promises.realpath(file); } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
   }
+  let stat;
+  try { stat = await fs.promises.lstat(target); } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    await fs.promises.writeFile(target, data, { flag: 'wx' });
+    return;
+  }
+  if (!stat.isFile()) throw Object.assign(new Error('destination is not a regular file'), { code: 'EACCES' });
+  await writeAtomic(target, data, stat.mode & 0o7777);
 }
 
 /** Async version of replaceFileIfUnchanged. */
-async function replaceFileIfUnchangedAsync(file, data, expectedMtimeMs) {
+async function replaceFileIfUnchangedAsync(file, data, expectedMtimeMs, resolveLinks = true) {
   if (await isModifiedOnDiskAsync(file, expectedMtimeMs)) {
     throw Object.assign(new Error('file modified on disk'), { code: 'ECONFLICT' });
   }
-  await replaceFileAsync(file, data);
+  await replaceFileAsync(file, data, resolveLinks);
 }
 
 /** Crash recovery: unsaved text is copied to disk a moment after it is typed, one small JSON file per document,
@@ -160,12 +178,154 @@ class RecoveryStore {
     }
     return out.sort((a, b) => a.date - b.date);
   }
+
+  async saveAsync(p, text) {
+    await fs.promises.mkdir(this.dir, { recursive: true });
+    await writeAtomic(this.fileFor(p), JSON.stringify({ path: p, text, date: Date.now() }));
+  }
+
+  async removeAsync(p) { await fs.promises.rm(this.fileFor(p), { force: true }); }
+
+  async listAsync() {
+    let files;
+    try { files = await fs.promises.readdir(this.dir, { withFileTypes: true }); } catch (err) {
+      if (err.code === 'ENOENT') return [];
+      throw err;
+    }
+    const entries = [];
+    for (const file of files) {
+      if (!file.isFile() || !/^[a-f0-9]{64}\.json$/.test(file.name)) continue;
+      try {
+        const { buf } = await readFileSnapshot(path.join(this.dir, file.name), 1024 * 1024 * 1024);
+        const entry = JSON.parse(buf.toString('utf8'));
+        if (typeof entry.path === 'string' && typeof entry.text === 'string'
+            && path.basename(this.fileFor(entry.path)) === file.name) entries.push(entry);
+      } catch { /* Один повреждённый черновик не блокирует остальные. */ }
+    }
+    return entries.sort((a, b) => a.date - b.date);
+  }
+
+}
+
+const decode = (buf, label) => new TextDecoder(label).decode(buf);
+
+function rtfToText(src) {
+  // Minimal RTF reader: keeps text, paragraphs, \'hh and \uN escapes, drops control words and hidden groups.
+  const skip = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'header', 'footer', 'object', 'themedata',
+    'colorschememapping', 'latentstyles', 'datastore', 'listtable', 'listoverridetable', 'rsidtbl', 'generator']);
+  const cp = /\\ansicpg(\d+)/.exec(src);
+  const codepage = cp ? 'windows-' + cp[1] : 'windows-1252';
+  // One entry per open group: whether its text is ignored, and the \uc value in force.
+  const stack = [{ ignored: false, uc: 1 }];
+  let out = '';
+  let i = 0;
+  const hexBytes = [];
+  const flushHex = () => {
+    if (!hexBytes.length) return;
+    try { out += decode(Uint8Array.from(hexBytes), codepage); } catch { out += decode(Uint8Array.from(hexBytes), 'windows-1252'); }
+    hexBytes.length = 0;
+  };
+  while (i < src.length) {
+    const c = src[i];
+    const top = stack[stack.length - 1];
+    if (c === '{') {
+      flushHex();
+      // {\*\dest ...} and known destinations are ignored as a whole.
+      const rest = src.slice(i + 1, i + 40);
+      const dest = /^\\([a-z]+)/.exec(rest);
+      stack.push({ ignored: top.ignored || rest.startsWith('\\*') || !!(dest && skip.has(dest[1])), uc: top.uc });
+      i++;
+    } else if (c === '}') {
+      flushHex();
+      if (stack.length > 1) stack.pop();
+      i++;
+    } else if (c === '\\') {
+      const n = src[i + 1];
+      if (n === "'") {
+        const byte = parseInt(src.substr(i + 2, 2), 16);
+        if (!top.ignored && !Number.isNaN(byte)) hexBytes.push(byte);
+        i += 4;
+        continue;
+      }
+      flushHex();
+      if (n === '\\' || n === '{' || n === '}') { if (!top.ignored) out += n; i += 2; continue; }
+      if (n === '~') { if (!top.ignored) out += ' '; i += 2; continue; }
+      if (n === '-' || n === '_' || n === '*') { i += 2; continue; }
+      const m = /^\\([a-zA-Z]+)(-?\d+)? ?/.exec(src.slice(i, i + 40));
+      if (!m) { i += 2; continue; }
+      const word = m[1];
+      const arg = m[2] === undefined ? undefined : parseInt(m[2], 10);
+      i += m[0].length;
+      if (top.ignored) continue;
+      if (word === 'par' || word === 'line') out += '\n';
+      else if (word === 'tab') out += '\t';
+      else if (word === 'emdash') out += '—';
+      else if (word === 'endash') out += '–';
+      else if (word === 'bullet') out += '•';
+      else if (word === 'lquote') out += '‘';
+      else if (word === 'rquote') out += '’';
+      else if (word === 'ldblquote') out += '“';
+      else if (word === 'rdblquote') out += '”';
+      else if (word === 'uc' && arg !== undefined) top.uc = arg;
+      else if (word === 'u' && arg !== undefined) {
+        out += String.fromCharCode(arg < 0 ? arg + 65536 : arg);
+        i += top.uc; // skip the ANSI fallback characters
+      }
+    } else if (c === '\r' || c === '\n') {
+      i++;
+    } else {
+      flushHex();
+      if (!top.ignored) out += c;
+      i++;
+    }
+  }
+  flushHex();
+  return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+function decodeBuffer(file, buf) {
+  if (path.extname(file).toLowerCase() === '.rtf') {
+    return { text: rtfToText(buf.toString('latin1')), encoding: 'RTF' };
+  }
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    return { text: decode(buf.subarray(3), 'utf-8'), encoding: 'UTF-8' };
+  }
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return { text: decode(buf.subarray(2), 'utf-16le'), encoding: 'UTF-16' };
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) return { text: decode(buf.subarray(2), 'utf-16be'), encoding: 'UTF-16' };
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), encoding: 'UTF-8' };
+  } catch { /* not UTF-8 */ }
+  return detectCyrillic(buf) || { text: buf.toString('latin1'), encoding: 'ISO-8859-1' };
+}
+
+/** Читает ограниченный снимок обычного файла. Конечный симлинк после разрешения пути не открывается. */
+async function readFileSnapshot(file, limit) {
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
+  const handle = await fs.promises.open(file, flags);
+  try {
+    const st = await handle.stat();
+    if (!st.isFile() || st.size > limit) throw Object.assign(new Error('unsupported file or size'), { code: 'EFBIG' });
+    const buf = Buffer.allocUnsafe(st.size);
+    let offset = 0;
+    while (offset < st.size) {
+      const { bytesRead } = await handle.read(buf, offset, st.size - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    return { buf: buf.subarray(0, offset), mtimeMs: st.mtimeMs };
+  } finally { await handle.close(); }
+}
+
+async function readTextAsync(file, limit, formatPath = file) {
+  const { buf, mtimeMs } = await readFileSnapshot(file, limit);
+  return { ...decodeBuffer(formatPath, buf), mtimeMs };
 }
 
 module.exports = {
+  rtfToText, readTextAsync, readFileSnapshot,
   EIGHT_BIT, detectCyrillic, encode8, encodeLatin1,
   isModifiedOnDisk, isModifiedOnDiskAsync,
-  replaceFile, replaceFileAsync,
+  replaceFile, replaceFileAsync, pathExists, writeAtomic,
   replaceFileIfUnchanged, replaceFileIfUnchangedAsync,
   RecoveryStore,
 };

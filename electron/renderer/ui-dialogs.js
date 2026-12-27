@@ -36,16 +36,19 @@ pre{background:#f1f1f3;padding:12px 14px;border-radius:8px;white-space:pre-wrap;
 .md .blk{margin:.4em 0}.md .heading{font-weight:700}.md .li{display:flex;gap:.6em}.md .marker{min-width:1.4em;text-align:right}
 .md .quote{display:flex;gap:.8em;opacity:.85}.md .quote .bar{width:3px;background:#999;border-radius:2px}
 table{border-collapse:collapse;margin:.8em 0}th,td{border:1px solid #c9c9d0;padding:4px 10px;text-align:left;vertical-align:top}th{background:#ececf0}
-hr{border:0;border-top:1px solid #c9c9d0}.hashtag{color:#2563eb}`;
+hr{border:0;border-top:1px solid #c9c9d0}.hashtag{color:#2563eb}.md img{max-width:100%;height:auto}`;
 
 const escapeHtml = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Self-contained, light-themed HTML of a document: the page the PDF is printed from. */
-function buildExportHtml(doc, text) {
+async function buildExportHtml(doc, text) {
   const lines = text.split('\n');
   let body;
   if (doc.type === 'markdown') {
-    const view = markdownView(MarkdownParser.parse(lines), 15, null);
+    const imageLoads = [];
+    const view = markdownView(MarkdownParser.parse(lines), 15, null, doc, null, imageLoads);
+    await Promise.all(imageLoads);
+    view.querySelectorAll('.image-alt, .code-copy').forEach((el) => el.remove());
     view.querySelectorAll('a[data-url]').forEach((a) => {
       const url = a.dataset.url;
       if (/^(https?:|mailto:)/i.test(url)) a.setAttribute('href', url);
@@ -64,7 +67,8 @@ function buildExportHtml(doc, text) {
 async function exportCurrent(kind) {
   const doc = App.current;
   if (!doc) return;
-  const result = await window.api.exportDocument(doc.name, kind, buildExportHtml(doc, App.textFor(doc)));
+  const html = await buildExportHtml(doc, App.textFor(doc));
+  const result = await window.api.exportDocument(doc.name, kind, html);
   if (result.ok) notify(t('Экспортировано: %@', baseName(result.path)), 'download');
   else if (result.code !== 'ECANCEL') App.fail(t('Не удалось сохранить «%@».', doc.name));
 }
@@ -73,7 +77,7 @@ async function copyCurrentAsHtml() {
   const doc = App.current;
   if (!doc) return;
   const text = App.textFor(doc);
-  const html = buildExportHtml(doc, text);
+  const html = await buildExportHtml(doc, text);
   try {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write) {
       await navigator.clipboard.write([
@@ -169,7 +173,13 @@ function openPalette() {
 function openLibrarySearch() {
   if (document.querySelector('.modal-lib-search')) return;
   const prevFocus = document.activeElement;
-  const close = () => { back.remove(); if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); };
+  const close = () => {
+    clearTimeout(timer);
+    seq++;
+    window.api.cancelSearchInFiles?.();
+    back.remove();
+    if (prevFocus?.isConnected) prevFocus.focus();
+  };
   const resultsEl = h('div', { class: 'pal-list lib-search-list' });
   const statusEl = h('div', { class: 'muted small lib-search-status' }, t('Введите текст для поиска по всем файлам библиотеки.'));
   let seq = 0;
@@ -202,6 +212,7 @@ function openLibrarySearch() {
     const q = input.value.trim();
     const mySeq = ++seq;
     if (!q) {
+      window.api.cancelSearchInFiles?.();
       hits = [];
       resultsEl.replaceChildren();
       statusEl.textContent = t('Введите текст для поиска по всем файлам библиотеки.');
@@ -215,9 +226,17 @@ function openLibrarySearch() {
       return;
     }
     statusEl.textContent = t('Поиск…');
-    const found = await window.api.searchInFiles(paths, q, { caseSensitive: caseChk.checked });
-    if (mySeq !== seq) return;
-    hits = found;
+    try {
+      const found = await window.api.searchInFiles(paths, q, { caseSensitive: caseChk.checked });
+      if (mySeq !== seq) return;
+      hits = found;
+    } catch {
+      if (mySeq !== seq) return;
+      hits = [];
+      resultsEl.replaceChildren();
+      statusEl.textContent = t('Не удалось выполнить поиск.');
+      return;
+    }
     selected = 0;
     if (!hits.length) {
       resultsEl.replaceChildren();
@@ -230,7 +249,12 @@ function openLibrarySearch() {
 
   const input = h('input', {
     class: 'pal-input', type: 'text', spellcheck: false, placeholder: t('Найти во всех файлах…'),
-    oninput: () => { clearTimeout(timer); timer = setTimeout(runSearch, 180); },
+    oninput: () => {
+      seq++;
+      window.api.cancelSearchInFiles?.();
+      clearTimeout(timer);
+      timer = setTimeout(runSearch, 180);
+    },
     onkeydown: (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); close(); }
       else if (e.key === 'ArrowDown' && hits.length) { e.preventDefault(); selected = Math.min(selected + 1, hits.length - 1); paintHits(); }
@@ -492,7 +516,7 @@ function openSettings() {
 
 // ---- Updates ------------------------------------------------------------------
 
-/** Where an update stands: idle | checking | upToDate | available | downloading | installing | failed. */
+/** Состояние обновления, включая ручное сохранение скачанного файла. */
 const Update = {
   phase: 'idle', version: null, notes: '', progress: 0, message: '',
   set(patch) { Object.assign(this, patch); updateViews.forEach((fn) => fn()); },
@@ -500,7 +524,7 @@ const Update = {
 const updateViews = new Set();
 
 async function checkForUpdates(silent) {
-  if (['checking', 'downloading', 'installing'].includes(Update.phase)) return;
+  if (['checking', 'downloading', 'saving', 'installing'].includes(Update.phase)) return;
   Update.set({ phase: 'checking' });
   const res = await window.api.checkUpdate();
   if (!res.ok) {
@@ -523,6 +547,7 @@ function sessionSnapshot() {
     left: index(App.selection),
     right: index(App.rightSelection),
     split: App.isSplit,
+    focus: App.focusedPane,
     mode: App.mode,
   };
 }
@@ -546,7 +571,8 @@ async function restoreSession(s) {
   App.selection = left;
   App.isSplit = !!s.split && !!right && right !== left;
   App.rightSelection = App.isSplit ? right : null;
-  App.focusedPane = 'left';
+  App.focusedPane = App.isSplit && s.focus === 'right' ? 'right' : 'left';
+  App.selectedFileID = App.current?.libraryID || null;
   s.paths.forEach((_, i) => { if (ids.has(i) && s.scroll && s.scroll[i] > 0) scrollMemory.set(`${ids.get(i)}:${App.mode}`, s.scroll[i]); });
   App.render(['all']);
 }
@@ -562,14 +588,25 @@ async function installUpdate() {
         : t('Не удалось скачать обновление.') });
     return;
   }
-  // Ask about unsaved edits before the app quits; the new version is started by a helper once it has exited.
+  if (downloaded.manual) {
+    Update.set({ phase: 'saving' });
+    const applied = await window.api.applyUpdate();
+    if (applied.code === 'MANUAL') Update.set({ phase: 'saved' });
+    else if (applied.code === 'ECANCEL') Update.set({ phase: 'available' });
+    else Update.set({ phase: 'failed', message: t('Не удалось сохранить файл обновления.') });
+    return;
+  }
+  // Снимок требуется для восстановления вкладок после перезапуска приложения.
   if (!(await App.confirmDiscard(App.documents.map((d) => d.id)))) { Update.set({ phase: 'available' }); return; }
   Update.set({ phase: 'installing' });
-  await window.api.saveSession(sessionSnapshot());
-  const applied = await window.api.applyUpdate();
-  if (!applied.ok) {
-    Update.set({ phase: 'failed', message: t('Скачанное обновление открыто в проводнике: запустите его вручную.') });
+  if (!(await window.api.saveSession(sessionSnapshot()))) {
+    Update.set({ phase: 'failed', message: t('Не удалось сохранить открытые вкладки для перезапуска.') });
+    return;
   }
+  const applied = await window.api.applyUpdate();
+  if (applied.code === 'MANUAL') Update.set({ phase: 'saved' });
+  else if (applied.code === 'ECANCEL') Update.set({ phase: 'available' });
+  else if (!applied.ok) Update.set({ phase: 'failed', message: t('Не удалось установить обновление.') });
 }
 
 /** The status block with its buttons: used in Settings and in the dialog shown after the check at launch. */
@@ -577,7 +614,7 @@ function updatesCard() {
   const box = h('div', { class: 'update-box' });
   const paint = () => {
     const U = Update;
-    const busy = ['checking', 'downloading', 'installing'].includes(U.phase);
+    const busy = ['checking', 'downloading', 'saving', 'installing'].includes(U.phase);
     const kids = [];
     if (U.phase === 'checking') kids.push(h('div', null, t('Проверяем обновления…')));
     if (U.phase === 'upToDate') kids.push(h('div', { class: 'ok' }, '✓ ' + t('У вас установлена последняя версия.')));
@@ -586,20 +623,22 @@ function updatesCard() {
         h('div', { class: 'small muted' }, t('Установлена версия %@.', appVersion)),
         U.notes ? h('pre', { class: 'update-notes' }, U.notes) : null,
         h('div', { class: 'btn-row' },
-          h('button', { class: 'btn primary', onclick: installUpdate }, t('Скачать и установить')),
+          h('button', { class: 'btn primary', onclick: installUpdate }, t('Скачать обновление')),
           h('button', { class: 'btn', onclick: closeUpdateDialog }, t('Позже'))));
     }
     if (U.phase === 'downloading') {
       kids.push(h('div', null, t('Загрузка обновления… %lld%%', Math.round(U.progress * 100))),
         h('progress', { max: 1, value: U.progress }));
     }
+    if (U.phase === 'saving') kids.push(h('div', null, t('Выберите, куда сохранить файл обновления.')));
+    if (U.phase === 'saved') kids.push(h('div', { class: 'ok' }, t('Файл обновления сохранён. Запустите его вручную.')));
     if (U.phase === 'installing') kids.push(h('div', null, t('Устанавливаем… Grizzly перезапустится.')));
     if (U.phase === 'failed') kids.push(h('div', { class: 'warn' }, U.message));
     box.replaceChildren(
       h('div', { class: 'srow' }, h('div', { class: 'slabel' }, t('Установленная версия')), h('span', null, appCodename ? appVersion + ' ' + appCodename : appVersion)),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn', disabled: busy, onclick: () => checkForUpdates(false) }, t('Проверить обновления'))),
       ...kids,
-      h('div', { class: 'small muted' }, t('Grizzly проверяет GitHub при каждом запуске. Новая версия скачивается и устанавливается прямо из приложения.')));
+      h('div', { class: 'small muted' }, t('Grizzly проверяет GitHub при каждом запуске. Способ установки зависит от платформы и подписи обновления.')));
   };
   paint();
   const view = () => { if (box.isConnected) paint(); else updateViews.delete(view); };
@@ -622,9 +661,14 @@ function openUpdateDialog() {
         U.notes ? h('pre', { class: 'update-notes' }, U.notes) : null,
         h('div', { class: 'dialog-actions' },
           h('button', { class: 'btn', onclick: closeUpdateDialog }, t('Позже')),
-          h('button', { class: 'btn primary', onclick: installUpdate }, t('Скачать и установить'))));
+          h('button', { class: 'btn primary', onclick: installUpdate }, t('Скачать обновление'))));
     } else if (U.phase === 'downloading') {
       box.append(h('div', null, t('Загрузка обновления… %lld%%', Math.round(U.progress * 100))), h('progress', { max: 1, value: U.progress }));
+    } else if (U.phase === 'saving') {
+      box.append(h('div', null, t('Выберите, куда сохранить файл обновления.')));
+    } else if (U.phase === 'saved') {
+      box.append(h('div', { class: 'ok' }, t('Файл обновления сохранён. Запустите его вручную.')),
+        h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', onclick: closeUpdateDialog }, t('Закрыть'))));
     } else if (U.phase === 'installing') {
       box.append(h('div', null, t('Устанавливаем… Grizzly перезапустится.')));
     } else if (U.phase === 'failed') {

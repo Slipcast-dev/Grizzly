@@ -21,11 +21,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppState.shared.library.flush()
+        AppState.shared.flushRecovery()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let state = AppState.shared
-        return state.confirmDiscard(state.documents.map(\.id)) ? .terminateNow : .terminateCancel
+        guard state.confirmDiscard(state.documents.map(\.id)) else { return .terminateCancel }
+        Array(state.drafts.keys).forEach { state.discardDraft($0) }
+        return .terminateNow
     }
 
     /// Finder (double click, "Open With"), the Dock and `open -a` deliver files here, also while the app is launching.

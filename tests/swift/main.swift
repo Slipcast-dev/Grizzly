@@ -11,6 +11,11 @@ let evil = HTMLRenderer.markdown(["[x](a\"onmouseover=\"alert(1))", "[js](javasc
 check(!evil.contains("\"onmouseover"), "quote in link target cannot open an attribute")
 check(!evil.contains("javascript:alert(1)\">"), "javascript: link is not an anchor")
 check(evil.contains("<a href=\"https://example.com\">ok</a>"), "https link stays clickable")
+let syntaxHTML = HTMLRenderer.markdown(["`<u>text</u> *literal*` [name](https://example.com/*path*) and **[bold](https://example.com)**"])
+check(syntaxHTML.contains("<code>&lt;u&gt;text&lt;/u&gt; *literal*</code>"), "HTML code spans preserve tags and markup verbatim")
+check(syntaxHTML.contains("<a href=\"https://example.com/*path*\">name</a>"), "HTML link destination preserves Markdown punctuation")
+check(syntaxHTML.contains("<strong><a href=\"https://example.com\">bold</a></strong>"), "HTML supports formatting around a link")
+check(HTMLRenderer.page(title: "Test", body: syntaxHTML).contains("default-src 'none'"), "HTML blocks remote resources by default")
 check(HTMLRenderer.escape("<a href=\"x\">&'") == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;", "escape covers < > & quotes")
 
 // Encodings
@@ -70,6 +75,9 @@ check(has(roles("const n = null;", .typescript), "null", .number) && has(roles("
 check(has(roles("  color: #fff;", .css), "color", .key) && has(roles("  color: #fff;", .css), "#fff", .number), "CSS property and color")
 check(!has(roles("a:hover {", .css), "a", .key), "CSS selector with pseudo-class is not a property")
 check(has(roles("$x = 1; // c", .php), "$x", .key) && has(roles("$x = 1; // c", .php), "// c", .comment), "PHP variable and comment")
+let longCodeLine = String(repeating: " ", count: SyntaxEngine.maxLength + 1) + "/*"
+let longStyle = SyntaxEngine.spans(longCodeLine, type: .cpp)
+check(longStyle.spans.isEmpty && longStyle.next == 1, "long source lines carry syntax state without highlighting")
 check(SyntaxEngine.states(["a", "b"], type: .json).isEmpty, "stateless formats carry no state")
 check(FileType.fromFenceTag("Python title=x") == .python && FileType.fromFenceTag("c++") == .cpp && FileType.fromFenceTag("nope") == nil, "fenced code language tags")
 check(FileType.template(forExtension: "json") == "{\n  \n}\n" && FileType.template(forExtension: "xyz") == "", "new file templates")
@@ -309,9 +317,30 @@ if let listing = try? ContentsLister.list(zipURL) {
     check(listing.files == 2 && listing.folders == 2 && listing.entries.contains { $0.name == "a.txt" && $0.size == 5 }, "zip contents are listed")
     check(listing.entries.first?.children?.first?.children?.first?.name == "Привет мир.md", "non-ASCII names with spaces survive in a zip listing")
 } else { check(false, "zip contents are listed") }
+let tarURL = dir.appendingPathComponent("sample.tar")
+check(shell("/usr/bin/tar", ["-cf", tarURL.path, "a.txt", "src"], in: peek), "test TAR is created")
+check(ContentsLister.quickLookListing(tarURL, isDirectory: false)?.files == 2, "Quick Look reads plain TAR in its sandbox")
+let dotFile = peek.appendingPathComponent("._user.txt")
+try Data("plain text".utf8).write(to: dotFile)
+let dotTar = dir.appendingPathComponent("dot.tar")
+check(shell("/usr/bin/tar", ["--no-mac-metadata", "-cf", dotTar.path, "._user.txt"], in: peek), "test TAR keeps a normal dot-underscore file")
+check(ContentsLister.quickLookListing(dotTar, isDirectory: false)?.entries.first?.name == "._user.txt",
+      "TAR hides AppleDouble metadata without hiding ordinary files")
+
+let brokenTar = dir.appendingPathComponent("truncated.tar")
+var shortTarHeader = Data(repeating: 0, count: 512)
+shortTarHeader[0] = 120
+shortTarHeader.replaceSubrange(124..<136, with: "777777777777".utf8)
+try shortTarHeader.write(to: brokenTar)
+check(ContentsLister.listTar(brokenTar) == nil, "TAR entry size cannot point outside the file")
 let tgzURL = dir.appendingPathComponent("sample.tar.gz")
 check(shell("/usr/bin/tar", ["-czf", tgzURL.path, "a.txt", "src"], in: peek), "test tar.gz is created")
 check((try? ContentsLister.list(tgzURL))?.files == 2, "tar.gz contents are listed")
+check(ContentsLister.quickLookListing(tgzURL, isDirectory: false) == nil, "Quick Look does not launch tools for compressed TAR")
+let timeoutBegan = ProcessInfo.processInfo.systemUptime
+let timedOutTool = try? ContentsLister.run("/bin/sh", ["-c", "trap '' TERM; while :; do :; done"], timeout: 0.1)
+check(timedOutTool == nil && ProcessInfo.processInfo.systemUptime - timeoutBegan < 3,
+      "contents tool timeout escalates when SIGTERM is ignored")
 let notArchive = dir.appendingPathComponent("broken.zip")
 try "not a zip".write(to: notArchive, atomically: true, encoding: .utf8)
 check((try? ContentsLister.list(notArchive)) == nil, "a broken archive is an error, not an empty listing")
@@ -352,7 +381,25 @@ try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
 try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: real.path)
 try FileLoader.write("two", to: link, encoding: "UTF-8")
 check((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil, "saving through a symlink keeps the link")
-check((try? String(contentsOf: real)) == "two", "the link target got the new text")
+let watchedFile = dir.appendingPathComponent("watch-test.txt")
+let watchedMoved = dir.appendingPathComponent("watch-test-moved.txt")
+try Data("first".utf8).write(to: watchedFile)
+var watchChanges = 0
+let sampleWatcher = FileWatcher { watchChanges += 1 }
+sampleWatcher.watch(urls: [watchedFile])
+try FileManager.default.moveItem(at: watchedFile, to: watchedMoved)
+RunLoop.current.run(until: Date().addingTimeInterval(0.45))
+try Data("second".utf8).write(to: watchedFile)
+let firstDeadline = Date().addingTimeInterval(3)
+while watchChanges < 2 && firstDeadline > Date() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+check(watchChanges >= 2, "watcher reattaches to a file recreated after the first retry")
+let changesBeforeWrite = watchChanges
+try Data("third".utf8).write(to: watchedFile, options: .atomic)
+let writeDeadline = Date().addingTimeInterval(3)
+while watchChanges == changesBeforeWrite && writeDeadline > Date() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+check(watchChanges > changesBeforeWrite, "watcher detects subsequent atomic saves")
+sampleWatcher.stopAll()
+check((try? String(contentsOf: real, encoding: .utf8)) == "two", "the link target got the new text")
 let perms = (try? FileManager.default.attributesOfItem(atPath: real.path))?[.posixPermissions] as? Int
 check(perms == 0o640, "saving keeps file permissions")
 

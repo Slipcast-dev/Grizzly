@@ -3,6 +3,25 @@
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [4.2.0] - 2026-12-27 — Forest
+
+One release for macOS, Windows and Linux. Assets include two macOS disk images, a portable Windows executable, an AppImage and a Debian package.
+
+### Fixed
+
+- Corrected Electron wikilink and backlink navigation, line-ending labels, library file icons, inline tag filters and favorites notifications.
+- Restored authorized tabs and history after restart. Existing library entries and recovery drafts are retained when a file needs to be opened again to grant access.
+- Made Markdown task markers interactive in Electron and retained supported image references.
+- Bounded library search work in Electron, released editor history on tab close and reduced repeated parsing in Markdown previews.
+- Hardened TAR parsing and file replacement detection on macOS. Finder Quick Look handles folders, ZIP and uncompressed TAR, with other supported archives and disk images available in the app.
+- Fixed SwiftPM compilation and isolated PDF rendering. Inline code and link targets retain their text in exported HTML.
+
+### Security and release
+
+- The Electron main process owns separate read and write grants and checks canonical paths. PDF rendering does not access external resources.
+- Update installation requires a verifiable publisher. Unverified builds use manual installation.
+- The release workflow runs CI, verifies the macOS bundles, builds all five release assets and includes their SHA-256 checksums. The Developer ID build path signs Quick Look before the enclosing app.
+
 ## [4.1.0] - 2026-12-08 — Forest
 
 > Release **4.1.0 Forest** for macOS and Windows, accompanied by **Grizzly Linux 2.0.0** (`AppImage` and `.deb` for x64).

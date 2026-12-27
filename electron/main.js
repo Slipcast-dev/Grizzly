@@ -1,5 +1,8 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme, screen } = require('electron');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
+const { once } = require('events');
+const { Worker } = require('worker_threads');
+const { randomUUID } = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -138,7 +141,7 @@ function createWindow() {
     }
     saveBounds();
   });
-  win.on('closed', () => { stopAllWatchers(); win = null; rendererReady = false; });
+  win.on('closed', () => { cancelLibrarySearch(); stopAllWatchers(); win = null; rendererReady = false; });
 }
 
 /** Russian and English spelling check in text fields, with suggestions in the context menu. */
@@ -264,110 +267,8 @@ function buildMenu() {
 
 // ---- IPC ----------------------------------------------------------------
 
-const decode = (buf, label) => new TextDecoder(label).decode(buf);
-
-function rtfToText(src) {
-  // Minimal RTF reader: keeps text, paragraphs, \'hh and \uN escapes, drops control words and hidden groups.
-  const skip = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'header', 'footer', 'object', 'themedata',
-    'colorschememapping', 'latentstyles', 'datastore', 'listtable', 'listoverridetable', 'rsidtbl', 'generator']);
-  const cp = /\\ansicpg(\d+)/.exec(src);
-  const codepage = cp ? 'windows-' + cp[1] : 'windows-1252';
-  // One entry per open group: whether its text is ignored, and the \uc value in force.
-  const stack = [{ ignored: false, uc: 1 }];
-  let out = '';
-  let i = 0;
-  const hexBytes = [];
-  const flushHex = () => {
-    if (!hexBytes.length) return;
-    try { out += decode(Uint8Array.from(hexBytes), codepage); } catch { out += decode(Uint8Array.from(hexBytes), 'windows-1252'); }
-    hexBytes.length = 0;
-  };
-  while (i < src.length) {
-    const c = src[i];
-    const top = stack[stack.length - 1];
-    if (c === '{') {
-      flushHex();
-      // {\*\dest ...} and known destinations are ignored as a whole.
-      const rest = src.slice(i + 1, i + 40);
-      const dest = /^\\([a-z]+)/.exec(rest);
-      stack.push({ ignored: top.ignored || rest.startsWith('\\*') || !!(dest && skip.has(dest[1])), uc: top.uc });
-      i++;
-    } else if (c === '}') {
-      flushHex();
-      if (stack.length > 1) stack.pop();
-      i++;
-    } else if (c === '\\') {
-      const n = src[i + 1];
-      if (n === "'") {
-        const byte = parseInt(src.substr(i + 2, 2), 16);
-        if (!top.ignored && !Number.isNaN(byte)) hexBytes.push(byte);
-        i += 4;
-        continue;
-      }
-      flushHex();
-      if (n === '\\' || n === '{' || n === '}') { if (!top.ignored) out += n; i += 2; continue; }
-      if (n === '~') { if (!top.ignored) out += ' '; i += 2; continue; }
-      if (n === '-' || n === '_' || n === '*') { i += 2; continue; }
-      const m = /^\\([a-zA-Z]+)(-?\d+)? ?/.exec(src.slice(i, i + 40));
-      if (!m) { i += 2; continue; }
-      const word = m[1];
-      const arg = m[2] === undefined ? undefined : parseInt(m[2], 10);
-      i += m[0].length;
-      if (top.ignored) continue;
-      if (word === 'par' || word === 'line') out += '\n';
-      else if (word === 'tab') out += '\t';
-      else if (word === 'emdash') out += '—';
-      else if (word === 'endash') out += '–';
-      else if (word === 'bullet') out += '•';
-      else if (word === 'lquote') out += '‘';
-      else if (word === 'rquote') out += '’';
-      else if (word === 'ldblquote') out += '“';
-      else if (word === 'rdblquote') out += '”';
-      else if (word === 'uc' && arg !== undefined) top.uc = arg;
-      else if (word === 'u' && arg !== undefined) {
-        out += String.fromCharCode(arg < 0 ? arg + 65536 : arg);
-        i += top.uc; // skip the ANSI fallback characters
-      }
-    } else if (c === '\r' || c === '\n') {
-      i++;
-    } else {
-      flushHex();
-      if (!top.ignored) out += c;
-      i++;
-    }
-  }
-  flushHex();
-  return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
-}
-
-function decodeBuffer(file, buf) {
-  if (path.extname(file).toLowerCase() === '.rtf') {
-    return { text: rtfToText(buf.toString('latin1')), encoding: 'RTF' };
-  }
-  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
-    return { text: decode(buf.subarray(3), 'utf-8'), encoding: 'UTF-8' };
-  }
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return { text: decode(buf.subarray(2), 'utf-16le'), encoding: 'UTF-16' };
-  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) return { text: decode(buf.subarray(2), 'utf-16be'), encoding: 'UTF-16' };
-  try {
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), encoding: 'UTF-8' };
-  } catch { /* not UTF-8 */ }
-  return fileio.detectCyrillic(buf) || { text: buf.toString('latin1'), encoding: 'ISO-8859-1' };
-}
-
-/** Reads a file and decodes it: UTF-8 (BOM), UTF-16 (BOM), UTF-8, then the 8-bit reading that looks most like Russian
- *  (Windows-1251, KOI8-R, CP866), then ISO-8859-1. */
-function readText(file) {
-  if (fs.statSync(file).size > MAX_READ) throw Object.assign(new Error('file too large'), { code: 'EFBIG' });
-  return decodeBuffer(file, fs.readFileSync(file));
-}
-
-async function readTextAsync(file, limit = MAX_READ) {
-  const st = await fs.promises.stat(file);
-  if (st.size > limit) throw Object.assign(new Error('file too large'), { code: 'EFBIG' });
-  const buf = await fs.promises.readFile(file);
-  return { ...decodeBuffer(file, buf), mtimeMs: st.mtimeMs };
-}
+const { rtfToText } = fileio;
+const readTextAsync = (file, limit = MAX_READ, formatPath = file) => fileio.readTextAsync(file, limit, formatPath);
 
 /** IPC hardening: only the app's own main window frame may call, and only with absolute paths to supported file types. */
 const INDEX_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
@@ -385,43 +286,122 @@ function validPath(file) {
 }
 const refuse = { ok: false, code: 'EACCES' };
 
-// Files and folders the user explicitly brought in (dialogs, command line, drag-and-drop, saved library/session/recovery).
-// Read and write permissions are tracked separately; reading a file never grants write permission on its own.
-const approvedRead = new Set();
-const approvedWrite = new Set();
-const approvedDirs = new Set();
-const approveRead = (list) => {
-  for (const p of list) if (typeof p === 'string' && path.isAbsolute(p)) approvedRead.add(path.resolve(p));
-};
-const approve = (list) => {
-  for (const p of list) if (typeof p === 'string' && path.isAbsolute(p)) {
-    const r = path.resolve(p);
-    approvedRead.add(r);
-    approvedWrite.add(r);
+// Права выдаются только нативным вводом и сохраняются независимо от изменяемых renderer метаданных.
+const approvedRead = new Map();
+const approvedWrite = new Map();
+const approvedDirs = new Map();
+const accessPath = () => path.join(app.getPath('userData'), 'file-access.json');
+const absolutePath = (file) => typeof file === 'string' && path.isAbsolute(file) && !file.includes('\0');
+
+function inside(parent, target) {
+  const rel = path.relative(parent, target);
+  return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
+}
+
+/** Путь отсутствующего файла можно сохранить, если его ближайший родитель всё ещё указывает туда же. */
+function canonicalPath(file) {
+  if (!absolutePath(file)) return null;
+  const missing = [];
+  let current = path.resolve(file);
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(current), ...missing.reverse()); } catch (err) {
+      if (err.code !== 'ENOENT') return null;
+      // realpath также возвращает ENOENT для висячего симлинка. Такой путь не выдаёт разрешение.
+      try { fs.lstatSync(current); return null; } catch (statError) {
+        if (statError.code !== 'ENOENT') return null;
+      }
+      const parent = path.dirname(current);
+      if (current === parent) return null;
+      missing.push(path.basename(current));
+      current = parent;
+    }
   }
+}
+
+function isAppStatePath(target) {
+  const root = canonicalPath(app.getPath('userData'));
+  return !!root && inside(root, target);
+}
+
+function loadAccess() {
+  try {
+    const stored = JSON.parse(fs.readFileSync(accessPath(), 'utf8'));
+    for (const [key, dest] of [['read', approvedRead], ['write', approvedWrite], ['dirs', approvedDirs]]) {
+      if (!Array.isArray(stored[key])) continue;
+      for (const entry of stored[key]) {
+        if (!Array.isArray(entry) || !absolutePath(entry[0]) || !absolutePath(entry[1])) continue;
+        dest.set(path.resolve(entry[0]), path.resolve(entry[1]));
+      }
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn('Grizzly could not restore file permissions:', err.code || err.name);
+  }
+}
+
+function saveAccess() {
+  const file = accessPath();
+  const temp = path.join(path.dirname(file), `.grizzly-access-${randomUUID()}.tmp`);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(temp, JSON.stringify({ read: [...approvedRead], write: [...approvedWrite], dirs: [...approvedDirs] }),
+      { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temp, file);
+  } catch (err) { console.warn('Grizzly could not save file permissions:', err.code || err.name); }
+  finally {
+    try { fs.rmSync(temp, { force: true }); } catch (err) { console.warn('Grizzly could not clean file permissions:', err.code || err.name); }
+  }
+}
+
+function grant(list, map, directories = false) {
+  let changed = false;
+  for (const file of list) {
+    if (directories ? !absolutePath(file) : !validPath(file)) continue;
+    const target = canonicalPath(file);
+    if (!target || isAppStatePath(target)) continue;
+    const source = path.resolve(file);
+    if (map.has(source) && path.relative(map.get(source), target) === '') continue;
+    map.set(source, target);
+    changed = true;
+  }
+  return changed;
+}
+
+const approveRead = (list) => { if (grant(list, approvedRead)) saveAccess(); };
+const approve = (list) => {
+  const readChanged = grant(list, approvedRead);
+  const writeChanged = grant(list, approvedWrite);
+  if (readChanged || writeChanged) saveAccess();
 };
-const approveDir = (list) => {
-  for (const d of list) if (typeof d === 'string' && path.isAbsolute(d)) approvedDirs.add(path.resolve(d));
-};
-function isUnderApprovedDir(target) {
-  const resolved = path.resolve(target);
-  for (const d of approvedDirs) {
-    if (resolved === d || resolved.startsWith(d + path.sep)) return true;
+const approveDir = (list) => { if (grant(list, approvedDirs, true)) saveAccess(); };
+
+function inApprovedDirectory(source, target) {
+  for (const [requested, approved] of approvedDirs) {
+    if (inside(requested, source) && inside(approved, target)) return true;
   }
   return false;
 }
-function canRead(file) { const r = path.resolve(file); return approvedRead.has(r) || isUnderApprovedDir(r); }
-function canWrite(file) { const r = path.resolve(file); return approvedWrite.has(r) || isUnderApprovedDir(r); }
+
+function authorizedPath(file, map) {
+  if (!absolutePath(file)) return null;
+  const source = path.resolve(file);
+  const target = canonicalPath(source);
+  if (!target || isAppStatePath(target)) return null;
+  const approved = map.get(source);
+  return ((approved && path.relative(approved, target) === '') || inApprovedDirectory(source, target)) ? target : null;
+}
+
+function isUnderApprovedDir(file) { return authorizedPath(file, new Map()) !== null; }
+function canRead(file) { return authorizedPath(file, approvedRead) !== null; }
+function canWrite(file) { return authorizedPath(file, approvedWrite) !== null; }
 const MAX_READ = 200 * 1024 * 1024;
 
-ipcMain.handle('app:info', () => ({
+ipcMain.handle('app:info', (e) => trusted(e) ? ({
   platform: process.platform,
   locale: resolveLocale(),
   language: languagePref,
   version: app.getVersion(),
   codename: require('./package.json').codename || '',
-  dataDir: app.getPath('userData'),
-}));
+}) : null);
 
 ipcMain.handle('language:set', (e, language) => {
   if (!trusted(e) || !['auto', 'ru', 'en'].includes(language)) return resolveLocale();
@@ -463,36 +443,40 @@ ipcMain.on('file:approveDrop', (e, target) => {
   if (!trusted(e) || typeof target !== 'string' || !path.isAbsolute(target) || target.includes('\0')) return;
   try {
     const st = fs.statSync(target);
-    if (st.isDirectory()) approveDir([target]);
-    else if (st.isFile() && validPath(target)) approve([target]);
-    e.returnValue = true;
+    if (st.isDirectory()) { approveDir([target]); e.returnValue = isUnderApprovedDir(target); }
+    else if (st.isFile() && validPath(target)) { approve([target]); e.returnValue = canRead(target); }
   } catch { /* ignore */ }
 });
 
 /** Supported files under an approved directory (subfolders included), grouped by their directory. Null if not allowed or not a directory. */
 ipcMain.handle('fs:scanDir', async (e, root) => {
   if (!trusted(e) || typeof root !== 'string' || !path.isAbsolute(root) || !isUnderApprovedDir(root)) return null;
-  try { if (!(await fs.promises.stat(root)).isDirectory()) return null; } catch { return null; }
+  const rootTarget = authorizedPath(root, new Map());
+  if (!rootTarget) return null;
+  try { if (!(await fs.promises.stat(rootTarget)).isDirectory()) return null; } catch { return null; }
   const out = [];
   const walk = async (dir, depth) => {
     let entries;
-    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+    const target = authorizedPath(dir, new Map());
+    if (!target) return;
+    try { entries = await fs.promises.readdir(target, { withFileTypes: true }); } catch { return; }
     for (const ent of entries) {
       if (ent.name.startsWith('.')) continue;
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) { if (depth < 8) await walk(full, depth + 1); }
-      else if (ent.isFile() && EXTENSIONS.includes(path.extname(ent.name).slice(1).toLowerCase())) out.push({ path: full, dir });
+      else if (ent.isFile() && validPath(full) && canRead(full)) out.push({ path: full, dir });
     }
   };
   await walk(root, 0);
-  approve(out.map((f) => f.path));
   return out;
 });
 
 ipcMain.handle('file:read', async (e, file) => {
-  if (!trusted(e) || !validPath(file) || !canRead(file)) return refuse;
+  if (!trusted(e) || !validPath(file)) return refuse;
+  const target = authorizedPath(file, approvedRead);
+  if (!target) return refuse;
   try {
-    const { text, encoding, mtimeMs } = await readTextAsync(file);
+    const { text, encoding, mtimeMs } = await readTextAsync(target, MAX_READ, file);
     return { ok: true, text, encoding, mtimeMs };
   } catch (err) {
     return { ok: false, code: err.code || 'EREAD' };
@@ -513,32 +497,40 @@ function textToRtf(text) {
   return out + '}';
 }
 
-/** Inverse of readText: writes the text back in the encoding the file was read with (a UTF-8 BOM is kept). */
-function encodeText(text, encoding, file) {
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+
+/** Читает только BOM. Асинхронный путь записи не выполняет файловый I/O в главном потоке. */
+async function encodeTextAsync(text, encoding, file) {
+  if (encoding !== 'UTF-8') return encodeText(text, encoding);
+  let bom = false;
+  try {
+    const head = Buffer.alloc(3);
+    const handle = await fs.promises.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    try { bom = (await handle.read(head, 0, 3, 0)).bytesRead === 3 && head.equals(UTF8_BOM); }
+    finally { await handle.close(); }
+  } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  return bom ? Buffer.concat([UTF8_BOM, Buffer.from(text, 'utf8')]) : Buffer.from(text, 'utf8');
+}
+
+function encodeText(text, encoding) {
   switch (encoding) {
     case 'UTF-16': return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
     case 'Windows-1251': case 'KOI8-R': case 'CP866': return fileio.encode8(text, encoding);
     case 'ISO-8859-1': return fileio.encodeLatin1(text);
     case 'RTF': return Buffer.from(textToRtf(text), 'latin1');
-    case 'UTF-8': {
-      let bom = false;
-      try {
-        const head = Buffer.alloc(3);
-        const fd = fs.openSync(file, 'r');
-        try { bom = fs.readSync(fd, head, 0, 3, 0) === 3 && head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf; } finally { fs.closeSync(fd); }
-      } catch { /* a new or unreadable file has no BOM */ }
-      return Buffer.concat([bom ? Buffer.from([0xef, 0xbb, 0xbf]) : Buffer.alloc(0), Buffer.from(text, 'utf8')]);
-    }
+    default: throw Object.assign(new Error('unsupported encoding'), { code: 'EENCODE' });
   }
-  throw Object.assign(new Error('unsupported encoding'), { code: 'EENCODE' });
 }
 
 ipcMain.handle('file:write', async (e, file, text, encoding, expectedMtimeMs) => {
-  if (!trusted(e) || !validPath(file) || !canWrite(file)) return refuse;
+  if (!trusted(e) || !validPath(file) || typeof text !== 'string' || text.length > MAX_READ) return refuse;
+  const target = authorizedPath(file, approvedWrite);
+  if (!target) return refuse;
   try {
-    const encoded = encodeText(String(text), encoding, file);
-    await fileio.replaceFileIfUnchangedAsync(file, encoded, expectedMtimeMs);
-    const st = await fs.promises.stat(file);
+    const encoded = await encodeTextAsync(text, encoding, target);
+    if (authorizedPath(file, approvedWrite) !== target) return refuse;
+    await fileio.replaceFileIfUnchangedAsync(target, encoded, expectedMtimeMs, false);
+    const st = await fs.promises.stat(target);
     return { ok: true, mtimeMs: st.mtimeMs };
   } catch (err) {
     return { ok: false, code: err.code || 'EWRITE', message: err.message };
@@ -594,11 +586,14 @@ ipcMain.handle('dialog:newFile', async (e, dir) => {
   if (!EXTENSIONS.includes(path.extname(file).slice(1).toLowerCase())) {
     file += '.md';
     // The dialog already confirmed the name without the extension; the real target may be an existing file.
-    if (fs.existsSync(file)) return { ok: false, code: 'EEXIST', name: path.basename(file) };
+    if (await fileio.pathExists(file)) return { ok: false, code: 'EEXIST', name: path.basename(file) };
   }
   const ext = path.extname(file).slice(1).toLowerCase();
   try {
-    fs.writeFileSync(file, encodeText(templateFor(ext), ext === 'rtf' ? 'RTF' : 'UTF-8', file));
+    const target = canonicalPath(file);
+    if (!target || isAppStatePath(target)) return refuse;
+    const data = await encodeTextAsync(templateFor(ext), ext === 'rtf' ? 'RTF' : 'UTF-8', target);
+    await fileio.replaceFileAsync(target, data, false);
     approve([file]);
     return { ok: true, path: file };
   } catch (err) {
@@ -608,7 +603,7 @@ ipcMain.handle('dialog:newFile', async (e, dir) => {
 
 /** Save a copy in a chosen format and place; the open document is left as it is. */
 ipcMain.handle('dialog:saveAs', async (e, name, text, encoding, dir) => {
-  if (!trusted(e) || typeof name !== 'string') return refuse;
+  if (!trusted(e) || typeof name !== 'string' || typeof text !== 'string' || text.length > MAX_READ) return refuse;
   const own = path.extname(name).slice(1).toLowerCase();
   // The format of the current file comes first, so it is the dialog's default.
   const formats = [...FORMATS].sort((a, b) => Number(b[1].includes(own)) - Number(a[1].includes(own)));
@@ -622,19 +617,21 @@ ipcMain.handle('dialog:saveAs', async (e, name, text, encoding, dir) => {
   let file = result.filePath;
   if (!EXTENSIONS.includes(path.extname(file).slice(1).toLowerCase())) {
     file += '.' + formats[0][1][0];
-    if (fs.existsSync(file)) return { ok: false, code: 'EEXIST' };
+    if (await fileio.pathExists(file)) return { ok: false, code: 'EEXIST' };
   }
   const toRtf = path.extname(file).toLowerCase() === '.rtf';
   // Text formats keep the source encoding; RTF is its own container and RTF sources become UTF-8.
   let enc = toRtf ? 'RTF' : (encoding === 'RTF' ? 'UTF-8' : encoding);
   try {
+    const target = canonicalPath(file);
+    if (!target || isAppStatePath(target)) return refuse;
     let data;
-    try { data = encodeText(String(text), enc, file); } catch (err) {
+    try { data = await encodeTextAsync(text, enc, target); } catch (err) {
       if (err.code !== 'EENCODE' || enc === 'UTF-8') throw err;
       enc = 'UTF-8';
-      data = encodeText(String(text), enc, file);
+      data = await encodeTextAsync(text, enc, target);
     }
-    fs.writeFileSync(file, data);
+    await fileio.replaceFileAsync(target, data, false);
     approve([file]);
     return { ok: true, path: file, encoding: enc };
   } catch (err) {
@@ -660,94 +657,143 @@ let hasUnsaved = false;
 ipcMain.on('app:dirty', (e, dirty) => { if (trusted(e)) hasUnsaved = !!dirty; });
 
 ipcMain.handle('file:mtimes', async (e, files) => {
-  const out = {};
+  const out = Object.create(null);
   if (!trusted(e) || !Array.isArray(files)) return out;
-  await Promise.all(files.map(async (f) => {
-    if (!validPath(f) || !canRead(f)) { out[f] = null; return; }
-    try { out[f] = (await fs.promises.stat(f)).mtimeMs; } catch { out[f] = null; }
-  }));
+  const queue = files.slice(0, 5000);
+  for (let offset = 0; offset < queue.length; offset += 32) {
+    await Promise.all(queue.slice(offset, offset + 32).map(async (file) => {
+      if (typeof file !== 'string') return;
+      const target = validPath(file) ? authorizedPath(file, approvedRead) : null;
+      if (!target) { out[file] = null; return; }
+      try { out[file] = (await fs.promises.stat(target)).mtimeMs; } catch { out[file] = null; }
+    }));
+  }
   return out;
 });
 
-// Event-driven watchers for open documents; falls back cleanly on filesystems that do not support fs.watch.
-const fileWatchers = new Map(); // resolved path -> { watcher, timer }
+const fileWatchers = new Map();
+
 function stopWatcher(key) {
   const entry = fileWatchers.get(key);
   if (!entry) return;
   if (entry.timer) clearTimeout(entry.timer);
-  try { entry.watcher.close(); } catch { /* ignore */ }
+  entry.watcher.close();
   fileWatchers.delete(key);
 }
+
 function stopAllWatchers() {
-  for (const key of [...fileWatchers.keys()]) stopWatcher(key);
+  for (const key of fileWatchers.keys()) stopWatcher(key);
 }
 
 ipcMain.handle('file:watchSet', (e, files) => {
   if (!trusted(e) || !Array.isArray(files)) return false;
-  const wanted = new Set();
-  for (const f of files) {
-    if (validPath(f) && canRead(f)) wanted.add(path.resolve(f));
+  const wanted = new Map();
+  for (const file of files.slice(0, 5000)) {
+    const target = validPath(file) ? authorizedPath(file, approvedRead) : null;
+    if (target) wanted.set(path.resolve(file), target);
   }
-  for (const key of [...fileWatchers.keys()]) {
-    if (!wanted.has(key)) stopWatcher(key);
+  for (const key of fileWatchers.keys()) {
+    if (wanted.get(key) !== fileWatchers.get(key).target) stopWatcher(key);
   }
-  for (const target of wanted) {
-    if (fileWatchers.has(target)) continue;
+  for (const [requested, target] of wanted) {
+    if (fileWatchers.has(requested)) continue;
     try {
-      const entry = { watcher: null, timer: null };
-      entry.watcher = fs.watch(target, { persistent: false }, () => {
+      const entry = { watcher: null, timer: null, target };
+      entry.watcher = fs.watch(target, { persistent: false }, (event) => {
         if (entry.timer) clearTimeout(entry.timer);
         entry.timer = setTimeout(() => {
           entry.timer = null;
-          if (win && !win.isDestroyed()) win.webContents.send('file-changed', target);
+          if (event === 'rename') stopWatcher(requested);
+          if (win && !win.isDestroyed()) win.webContents.send('file-changed', requested);
         }, 150);
       });
-      entry.watcher.on('error', () => stopWatcher(target));
-      fileWatchers.set(target, entry);
-    } catch { /* fallback polling handles this path */ }
+      entry.watcher.on('error', () => stopWatcher(requested));
+      fileWatchers.set(requested, entry);
+    } catch { /* Опрос файлов обработает временную недоступность. */ }
   }
   return true;
 });
 
-const SEARCH_MAX_FILE = 2 * 1024 * 1024;
-const SEARCH_MAX_HITS = 300;
+let librarySearch = null;
+function cancelLibrarySearch() { if (librarySearch) librarySearch.finish([]); }
 
-/** Full-text search across approved files (used by Ctrl+Shift+F Library Search). */
-ipcMain.handle('file:searchInFiles', async (e, files, query, options = {}) => {
-  if (!trusted(e) || !Array.isArray(files) || typeof query !== 'string' || !query.trim()) return [];
-  const q = query;
-  const caseSensitive = !!options.caseSensitive;
-  const wholeWord = !!options.wholeWord;
-  const regex = !!options.regex;
-  let re = null;
-  if (regex || wholeWord) {
+/** Запросы с регулярными выражениями выполняются в рабочем потоке с общим сроком и ограничениями памяти. */
+ipcMain.handle('file:searchInFiles', (e, files, query, options) => {
+  if (!trusted(e) || !Array.isArray(files) || typeof query !== 'string') return [];
+  cancelLibrarySearch();
+  if (!query.trim() || query.length > 4096) return [];
+  const allowed = [];
+  for (const file of new Set(files.slice(0, 5000))) {
+    const target = validPath(file) ? authorizedPath(file, approvedRead) : null;
+    if (target) allowed.push({ file, target });
+  }
+  if (!allowed.length) return [];
+
+  return new Promise((resolve) => {
+    let worker;
     try {
-      const pat = regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      re = new RegExp(wholeWord ? `\\b(?:${pat})\\b` : pat, caseSensitive ? 'u' : 'iu');
-    } catch { return []; }
-  }
-  const needle = caseSensitive ? q : q.toLowerCase();
-  const allowed = files.filter((f) => validPath(f) && canRead(f));
-  const results = [];
-
-  for (const file of allowed) {
-    if (results.length >= SEARCH_MAX_HITS) break;
-    let text;
-    try { ({ text } = await readTextAsync(file, SEARCH_MAX_FILE)); } catch { continue; }
-    const lines = text.replace(/\r\n?/g, '\n').split('\n');
-    for (let i = 0; i < lines.length && results.length < SEARCH_MAX_HITS; i++) {
-      const line = lines[i];
-      const hit = re ? re.test(line) : (caseSensitive ? line.includes(needle) : line.toLowerCase().includes(needle));
-      if (hit) {
-        const trimmed = line.trim();
-        results.push({ path: file, line: i, preview: trimmed.length > 180 ? trimmed.slice(0, 180) + '…' : trimmed });
-      }
+      worker = new Worker(path.join(__dirname, 'search-worker.js'), {
+        workerData: { files: allowed, query, options: {
+          caseSensitive: !!options?.caseSensitive, wholeWord: !!options?.wholeWord, regex: !!options?.regex,
+        } },
+        resourceLimits: { maxOldGenerationSizeMb: 96 },
+      });
+    } catch (err) {
+      console.warn('Library search failed:', err.code || err.name);
+      resolve([]);
+      return;
     }
-  }
-  return results;
+    const run = {
+      finish(results) {
+        if (librarySearch !== run) return;
+        librarySearch = null;
+        clearTimeout(timer);
+        worker.terminate().catch((err) => console.warn('Library search shutdown failed:', err.code || err.name));
+        resolve(results);
+      },
+    };
+    const timer = setTimeout(() => run.finish([]), 8000);
+    librarySearch = run;
+    worker.once('message', (results) => run.finish(results));
+    worker.once('error', (err) => { console.warn('Library search failed:', err.code || err.name); run.finish([]); });
+    worker.once('exit', () => run.finish([]));
+  });
+});
+ipcMain.handle('file:cancelSearchInFiles', (e) => { if (trusted(e)) cancelLibrarySearch(); });
+
+function imageMime(buf) {
+  if (buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  const head = buf.toString('ascii', 0, 12);
+  if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) return 'image/gif';
+  if (head.startsWith('RIFF') && head.endsWith('WEBP')) return 'image/webp';
+  if (head.endsWith('ftypavif') || head.endsWith('ftypavis')) return 'image/avif';
+  return null;
+}
+
+ipcMain.handle('file:readMarkdownImage', async (e, file, relativeURL) => {
+  if (!trusted(e) || !validPath(file) || !/\.(?:md|markdown|mdown)$/i.test(file)
+      || typeof relativeURL !== 'string' || relativeURL.length > 4096) return null;
+  const target = authorizedPath(file, approvedRead);
+  if (!target) return null;
+  let relative;
+  try { relative = decodeURIComponent(relativeURL); } catch { return null; }
+  if (!relative || /[:?#\u0000-\u001f\\]/.test(relative) || relative.startsWith('/')
+      || relative.split('/').includes('..') || !/\.(?:png|jpe?g|gif|webp|avif)$/i.test(relative)) return null;
+  const parent = path.dirname(target);
+  const image = canonicalPath(path.join(parent, relative));
+  if (!image || !inside(parent, image) || isAppStatePath(image)) return null;
+  try {
+    const { buf } = await fileio.readFileSnapshot(image, 5 * 1024 * 1024);
+    const mime = imageMime(buf);
+    return mime ? `data:${mime};base64,${buf.toString('base64')}` : null;
+  } catch { return null; }
 });
 
-ipcMain.handle('shell:reveal', (e, file) => { if (trusted(e) && typeof file === 'string' && path.isAbsolute(file) && !file.includes('\0')) shell.showItemInFolder(file); });
+ipcMain.handle('shell:reveal', (e, file) => {
+  if (!trusted(e) || !absolutePath(file)) return;
+  if ((validPath(file) && canRead(file)) || isUnderApprovedDir(file)) shell.showItemInFolder(file);
+});
 ipcMain.handle('shell:external', (e, url) => { if (trusted(e)) openExternal(String(url)); });
 
 ipcMain.handle('dialog:confirmUtf8', async (e, name, encoding) => {
@@ -773,10 +819,52 @@ ipcMain.handle('app:closeWindow', (e) => {
   win.close();
 });
 
-// ---- Updates ----------------------------------------------------------------
+// ---- Обновления ------------------------------------------------------------
 
-let pendingRelease = null; // what the page may install; the page never supplies a download address
+let pendingRelease = null;
 let downloadedUpdate = null;
+let downloading = false;
+let applying = false;
+const updateDirectory = () => path.join(app.getPath('userData'), 'Updates');
+
+/** Удаляет только старые временные каталоги Grizzly в собственном хранилище. */
+async function pruneUpdates() {
+  try {
+    const dir = updateDirectory();
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^grizzly-update-[a-zA-Z0-9]+$/.test(entry.name)) continue;
+      const target = path.join(dir, entry.name);
+      const stat = await fs.promises.lstat(target);
+      if (stat.isDirectory() && Date.now() - stat.mtimeMs > 7 * 24 * 60 * 60 * 1000) {
+        await fs.promises.rm(target, { recursive: true, force: true });
+      }
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn('Grizzly could not clean old updates:', err.code || err.name);
+  }
+}
+
+const windowsPowerShell = () => path.join(process.env.SystemRoot || 'C:\Windows',
+  'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+
+/** Authenticode проверяется и для исходного portable-файла, и для кандидата. */
+async function matchingWindowsPublisher(file, target) {
+  if (process.platform !== 'win32' || !absolutePath(target)) return false;
+  const check = [
+    '$ErrorActionPreference = "Stop"',
+    '$current = Get-AuthenticodeSignature -LiteralPath $env:GRIZZLY_CURRENT',
+    '$update = Get-AuthenticodeSignature -LiteralPath $env:GRIZZLY_UPDATE',
+    'if ($current.Status -eq "Valid" -and $update.Status -eq "Valid" -and $current.SignerCertificate.Thumbprint -eq $update.SignerCertificate.Thumbprint) { exit 0 }',
+    'exit 1',
+  ].join('; ');
+  return new Promise((resolve) => {
+    execFile(windowsPowerShell(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', check], {
+      env: { ...process.env, GRIZZLY_CURRENT: target, GRIZZLY_UPDATE: file },
+      windowsHide: true, timeout: 20000,
+    }, (err) => resolve(!err));
+  });
+}
 
 ipcMain.handle('update:check', async (e) => {
   if (!trusted(e)) return { ok: false };
@@ -795,85 +883,154 @@ ipcMain.handle('update:check', async (e) => {
 });
 
 ipcMain.handle('update:download', async (e) => {
-  if (!trusted(e) || !pendingRelease) return { ok: false };
+  if (!trusted(e) || !pendingRelease || downloading || applying) return { ok: false };
+  const release = pendingRelease;
+  if (downloadedUpdate?.release === release) return { ok: true, manual: !downloadedUpdate.target };
+  downloading = true;
   try {
-    downloadedUpdate = await updater.download(pendingRelease, app.getVersion(), (progress) => {
-      if (win) win.webContents.send('update:progress', progress);
-    });
-    return { ok: true };
+    if (downloadedUpdate) await updater.removeDownload(downloadedUpdate.file);
+    downloadedUpdate = null;
+    const file = await updater.download(release, app.getVersion(), (progress) => {
+      if (win && !win.isDestroyed()) win.webContents.send('update:progress', progress);
+    }, updateDirectory());
+    const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+    const target = await matchingWindowsPublisher(file, portable) ? portable : null;
+    downloadedUpdate = { file, target, release };
+    return { ok: true, manual: !target };
   } catch (err) {
     return { ok: false, code: err.code || 'EDOWNLOAD' };
-  }
+  } finally { downloading = false; }
 });
 
-/** Replaces the portable exe once the app has exited (a helper script waits for it), then starts the new version. */
-ipcMain.handle('update:apply', (e) => {
-  if (!trusted(e) || !downloadedUpdate) return { ok: false };
-  const target = process.env.PORTABLE_EXECUTABLE_FILE;
-  if (process.platform !== 'win32' || !target) {
-    // Not the portable build: leave the downloaded file for the user to run.
-    shell.showItemInFolder(downloadedUpdate);
-    return { ok: false, code: 'MANUAL' };
-  }
+async function saveDownloadedUpdate(file) {
+  const result = await dialog.showSaveDialog(win, {
+    title: T('Сохранить как…'),
+    defaultPath: path.join(app.getPath('downloads'), path.basename(file)),
+  });
+  if (result.canceled || !result.filePath) return { ok: false, code: 'ECANCEL' };
+  const destination = canonicalPath(result.filePath);
+  const current = canonicalPath(process.env.PORTABLE_EXECUTABLE_FILE);
+  if (!destination || isAppStatePath(destination)
+      || (current && path.relative(destination, current) === '')) return { ok: false, code: 'EWRITE' };
+  const stage = path.join(path.dirname(destination), `.grizzly-${randomUUID()}.tmp`);
   try {
-    const script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'grizzly-upd-')), 'replace.cmd');
-    fs.writeFileSync(script, updater.REPLACE_SCRIPT);
-    spawn('cmd.exe', ['/c', script, downloadedUpdate, target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  } catch {
-    shell.showItemInFolder(downloadedUpdate);
+    await fs.promises.copyFile(file, stage, fs.constants.COPYFILE_EXCL);
+    if (file.endsWith('.AppImage')) await fs.promises.chmod(stage, 0o700);
+    await fs.promises.rename(stage, destination);
+    shell.showItemInFolder(destination);
+    await updater.removeDownload(file);
+    downloadedUpdate = null;
     return { ok: false, code: 'MANUAL' };
-  }
-  forceClose = true;
-  setTimeout(() => app.quit(), 100);
-  return { ok: true };
+  } catch {
+    return { ok: false, code: 'EWRITE' };
+  } finally { await fs.promises.rm(stage, { force: true }).catch(() => {}); }
+}
+
+ipcMain.handle('update:apply', async (e) => {
+  if (!trusted(e) || !downloadedUpdate || applying || downloading) return { ok: false };
+  const { file, target } = downloadedUpdate;
+  applying = true;
+  try {
+    if (!target || !(await matchingWindowsPublisher(file, target))) return await saveDownloadedUpdate(file);
+    const script = path.join(path.dirname(file), 'replace.ps1');
+    await fs.promises.writeFile(script, updater.REPLACE_SCRIPT, { mode: 0o600 });
+    const helper = spawn(windowsPowerShell(), ['-NoLogo', '-NoProfile', '-NonInteractive',
+      '-ExecutionPolicy', 'RemoteSigned', '-File', script, '-Source', file, '-Target', target, '-AppPID', String(process.pid)],
+    { detached: true, stdio: 'ignore', windowsHide: true });
+    await once(helper, 'spawn');
+    helper.unref();
+    downloadedUpdate = null; // Временной папкой теперь владеет процесс установки.
+    forceClose = true;
+    setTimeout(() => app.quit(), 100);
+    return { ok: true };
+  } catch (err) {
+    console.warn('Grizzly could not start an update:', err.code || err.name);
+    return await saveDownloadedUpdate(file);
+  } finally { applying = false; }
 });
 
-// What was open when an update restarted the app; the new copy takes it once and puts it back.
+// Порядок IPC-запросов сохраняется и при асинхронной записи на диск.
+let stateWrites = Promise.resolve();
+function stateOperation(operation) {
+  const result = stateWrites.then(operation);
+  stateWrites = result.catch(() => {});
+  return result;
+}
+
 const sessionPath = () => path.join(app.getPath('userData'), 'session.json');
+const MAX_SESSION_BYTES = 1024 * 1024;
+
+function sessionPaths(session) {
+  for (const field of ['paths', 'files', 'open']) {
+    if (Array.isArray(session[field])) return session[field];
+  }
+  return null;
+}
 
 ipcMain.handle('session:save', (e, session) => {
   if (!trusted(e) || !session || typeof session !== 'object') return false;
-  try {
-    const json = JSON.stringify({ ...session, date: Date.now() });
-    if (json.length > 1024 * 1024) return false;
-    fs.writeFileSync(sessionPath(), json);
-    return true;
-  } catch { return false; }
+  const paths = sessionPaths(session);
+  if (!paths || paths.length > 5000 || !paths.every((file) => validPath(file) && canRead(file))) return false;
+  const snapshot = {
+    paths,
+    scroll: paths.map((_, i) => Number.isFinite(session.scroll?.[i]) ? Math.max(0, session.scroll[i]) : 0),
+    left: Number.isInteger(session.left) ? session.left : -1,
+    right: Number.isInteger(session.right) ? session.right : -1,
+    split: session.split === true,
+    focus: session.focus === 'right' ? 'right' : 'left',
+    mode: ['reading', 'source', 'edit'].includes(session.mode) ? session.mode : 'reading',
+    date: Date.now(),
+  };
+  const json = JSON.stringify(snapshot);
+  if (Buffer.byteLength(json) > MAX_SESSION_BYTES) return false;
+  return stateOperation(async () => {
+    try { await fileio.writeAtomic(sessionPath(), json); return true; } catch { return false; }
+  });
 });
 
 ipcMain.handle('session:take', (e) => {
   if (!trusted(e)) return null;
-  try {
-    const session = JSON.parse(fs.readFileSync(sessionPath(), 'utf8'));
-    fs.rmSync(sessionPath(), { force: true });
-    if (Date.now() - session.date >= 10 * 60 * 1000) return null;
-    if (Array.isArray(session.files)) approve(session.files);
-    if (Array.isArray(session.open)) approve(session.open);
-    return session;
-  } catch { return null; }
+  return stateOperation(async () => {
+    let buf;
+    try { ({ buf } = await fileio.readFileSnapshot(sessionPath(), MAX_SESSION_BYTES)); } catch { return null; }
+    try {
+      await fs.promises.rm(sessionPath(), { force: true });
+      const session = JSON.parse(buf.toString('utf8'));
+      if (!Number.isFinite(session?.date) || Math.abs(Date.now() - session.date) >= 10 * 60 * 1000) return null;
+      const paths = sessionPaths(session);
+      if (!paths) return null;
+      // Индексы панелей и прокрутки относятся к исходному списку. Недоступные элементы остаются пустыми.
+      return { ...session, paths: paths.map((file) => validPath(file) && canRead(file) ? file : null) };
+    } catch { return null; }
+  });
 });
 
-// Crash recovery: unsaved text, mirrored to disk by the page and offered back at the next launch.
+// Черновики содержат текст для восстановления, но не выдают право открыть или перезаписать исходный путь.
 const recovery = () => new fileio.RecoveryStore(path.join(app.getPath('userData'), 'Recovery'));
 
 ipcMain.handle('recovery:save', (e, file, text) => {
   if (!trusted(e) || !validPath(file) || !canWrite(file) || typeof text !== 'string' || text.length > MAX_READ) return false;
-  try { recovery().save(path.resolve(file), text); return true; } catch { return false; }
+  return stateOperation(async () => {
+    try { await recovery().saveAsync(path.resolve(file), text); return true; } catch { return false; }
+  });
 });
 ipcMain.handle('recovery:remove', (e, file) => {
   if (!trusted(e) || !validPath(file)) return false;
-  recovery().remove(path.resolve(file));
-  return true;
+  return stateOperation(async () => {
+    try { await recovery().removeAsync(path.resolve(file)); return true; } catch { return false; }
+  });
 });
 ipcMain.handle('recovery:list', (e) => {
   if (!trusted(e)) return [];
-  const entries = recovery().list();
-  approve(entries.map((entry) => entry.path));
-  return entries;
+  return stateOperation(async () => {
+    try { return (await recovery().listAsync()).filter((entry) => validPath(entry.path)); } catch { return []; }
+  });
 });
 
-// Export of the open document to HTML or PDF. The page sends finished HTML; the PDF is printed by a hidden window
-// that runs no scripts.
+const EXPORT_CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">';
+const pdfSources = new Set();
+
+/** PDF использует отдельное разделение сессии и блокирует загрузки вне текущего исходного HTML. */
 ipcMain.handle('export:save', async (e, name, kind, html) => {
   if (!trusted(e) || typeof name !== 'string' || typeof html !== 'string' || html.length > 64 * 1024 * 1024
       || (kind !== 'html' && kind !== 'pdf')) return refuse;
@@ -884,48 +1041,72 @@ ipcMain.handle('export:save', async (e, name, kind, html) => {
   });
   if (result.canceled || !result.filePath) return { ok: false, code: 'ECANCEL' };
   const file = /\.[^.\\/]+$/.test(result.filePath) ? result.filePath : result.filePath + '.' + kind;
+  const target = canonicalPath(file);
+  if (!target || isAppStatePath(target)) return refuse;
+  const protectedHtml = '<!doctype html>' + EXPORT_CSP + html.replace(/^\s*<!doctype\s+html\s*>/i, '');
+  let dir;
+  let sourceURL;
+  let printer;
   try {
-    if (kind === 'html') { fs.writeFileSync(file, html); return { ok: true, path: file }; }
-    const temp = path.join(os.tmpdir(), `grizzly-export-${process.pid}-${Date.now()}.html`);
-    fs.writeFileSync(temp, html);
-    const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, contextIsolation: true } });
-    try {
+    let data = protectedHtml;
+    if (kind === 'pdf') {
+      dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'grizzly-export-'));
+      const temp = path.join(dir, 'document.html');
+      await fs.promises.writeFile(temp, protectedHtml, { mode: 0o600, flag: 'wx' });
+      sourceURL = pathToFileURL(temp).href;
+      pdfSources.add(sourceURL);
+      printer = new BrowserWindow({ show: false, webPreferences: {
+        partition: 'grizzly-pdf', nodeIntegration: false, sandbox: true, javascript: false, contextIsolation: true,
+      } });
+      const { webContents } = printer;
+      webContents.session.webRequest.onBeforeRequest((request, respond) => {
+        respond({ cancel: !(request.resourceType === 'mainFrame' && pdfSources.has(request.url))
+          && !request.url.startsWith('data:') });
+      });
+      webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      webContents.on('will-navigate', (event) => event.preventDefault());
+      webContents.on('will-redirect', (event) => event.preventDefault());
       await printer.loadFile(temp);
-      const data = await printer.webContents.printToPDF({ pageSize: 'A4', printBackground: true });
-      fs.writeFileSync(file, data);
-    } finally {
-      printer.destroy();
-      fs.rmSync(temp, { force: true });
+      data = await webContents.printToPDF({ pageSize: 'A4', printBackground: true });
     }
+    await fileio.replaceFileAsync(target, data, false);
     return { ok: true, path: file };
   } catch (err) {
     return { ok: false, code: err.code || 'EWRITE' };
+  } finally {
+    if (printer && !printer.isDestroyed()) printer.destroy();
+    if (sourceURL) pdfSources.delete(sourceURL);
+    if (dir) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 });
 
 const libraryPath = () => path.join(app.getPath('userData'), 'library.json');
+const MAX_LIBRARY_BYTES = 20 * 1024 * 1024;
 
+/** Метаданные библиотеки остаются доступными при миграции старого формата и не являются источником прав. */
 ipcMain.handle('library:load', (e) => {
   if (!trusted(e)) return null;
-  try {
-    const raw = fs.readFileSync(libraryPath(), 'utf8');
+  return stateOperation(async () => {
     try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed.files)) approve(parsed.files.map((f) => f && f.path));
-      if (Array.isArray(parsed.recent)) approve(parsed.recent.map((r) => (typeof r === 'string' ? r : r && r.path)));
-    } catch { /* ignore malformed JSON */ }
-    return raw;
-  } catch { return null; }
+      const { buf } = await fileio.readFileSnapshot(libraryPath(), MAX_LIBRARY_BYTES);
+      return buf.toString('utf8');
+    } catch { return null; }
+  });
 });
 
 ipcMain.handle('library:save', (e, json) => {
-  if (!trusted(e) || typeof json !== 'string' || json.length > 20 * 1024 * 1024) return false;
-  const tmp = libraryPath() + '.tmp';
+  if (!trusted(e) || typeof json !== 'string' || Buffer.byteLength(json) > MAX_LIBRARY_BYTES) return false;
   try {
-    fs.writeFileSync(tmp, json);
-    fs.renameSync(tmp, libraryPath());
-    return true;
+    const library = JSON.parse(json);
+    if (!library || !Array.isArray(library.files) || !Array.isArray(library.folders)) return false;
+    if (library.files.some((file) => !validPath(file?.path))
+        || library.folders.some((folder) => !folder || (folder.sourcePath && !absolutePath(folder.sourcePath)))) return false;
+    if (library.history !== undefined && (!Array.isArray(library.history)
+        || library.history.some((file) => !validPath(file?.path)))) return false;
   } catch { return false; }
+  return stateOperation(async () => {
+    try { await fileio.writeAtomic(libraryPath(), json); return true; } catch { return false; }
+  });
 });
 
 // ---- Lifecycle ----------------------------------------------------------
@@ -942,6 +1123,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    loadAccess();
+    void pruneUpdates();
     pendingFiles = filesFromArgv(process.argv);
     approve(pendingFiles);
     languagePref = loadLanguage();
@@ -950,5 +1133,16 @@ if (!app.requestSingleInstanceLock()) {
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
   });
 
+  let finishQuit = false;
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', (event) => {
+    if (finishQuit) return;
+    event.preventDefault();
+    stateWrites.then(async () => {
+      if (downloadedUpdate) await updater.removeDownload(downloadedUpdate.file);
+    }).finally(() => {
+      finishQuit = true;
+      app.quit();
+    });
+  });
 }

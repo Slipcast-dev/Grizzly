@@ -394,6 +394,8 @@ const App = {
   changedOnDisk: new Set(),
   drafts: new Map(), // document id -> edited text that differs from the file
   saving: new Set(),
+  draftBlocks: new Map(),
+  releaseViewState: () => {}, // Устанавливается при создании интерфейса.
 
   isFindVisible: false,
   findQuery: '',
@@ -483,6 +485,8 @@ const App = {
       if (loaded.code === 'ENOENT') {
         if (libraryID) Library.setMissing(libraryID, true);
         this.fail(fromLibrary ? t('Файл «%@» не найден. Возможно, он перемещён или удалён.', name) : t('Не удалось открыть «%@».', name));
+      } else if (loaded.code === 'EACCES') {
+        this.fail(t('Нет доступа к «%@». Откройте файл или папку заново через меню «Файл».', name));
       } else {
         this.fail(t('Не удалось открыть «%@».', name));
       }
@@ -493,6 +497,7 @@ const App = {
     doc.libraryID = libraryID;
     this.noteTags(doc);
     this.documents.push(doc);
+    this.syncWatchers();
     this.assign(doc.id, target);
     Library.recordOpened(path);
   },
@@ -500,6 +505,7 @@ const App = {
 /** Hashtags, frontmatter tags, and wikilinks written in a document update its library metadata. */
   noteTags(doc) {
     clearTimeout(this.tagTimers.get(doc.id));
+    this.tagTimers.delete(doc.id);
     if (doc.libraryID && PROSE_TYPES.includes(doc.type)) {
       const text = doc.lines.join('\n');
       Library.setInlineTags(doc.libraryID, Library.extractTags(text));
@@ -511,23 +517,27 @@ const App = {
 
   // File watching
 
+  watchTimer: null,
+
   /** Watches open files via OS file-system events, with a low-frequency fallback poll for network shares. */
   startWatching() {
-    if (window.api.onFileChanged) {
-      window.api.onFileChanged(() => this.checkFiles());
-    }
+    window.api.onFileChanged?.((file) => this.checkFiles(file));
     this.syncWatchers();
-    setInterval(() => { this.syncWatchers(); this.checkFiles(); }, 5000);
   },
 
   syncWatchers() {
-    if (window.api.watchFiles) {
-      window.api.watchFiles(this.documents.map((d) => d.path));
+    window.api.watchFiles?.(this.documents.map((d) => d.path));
+    if (!this.documents.length) {
+      clearInterval(this.watchTimer);
+      this.watchTimer = null;
+    } else if (this.watchTimer === null) {
+      this.watchTimer = setInterval(() => { this.syncWatchers(); this.checkFiles(); }, 5000);
     }
   },
 
-  async checkFiles() {
-    const docs = this.documents.filter((d) => !this.changedOnDisk.has(d.id) && !this.saving.has(d.id));
+  async checkFiles(file) {
+    const docs = this.documents.filter((d) => (!file || d.path === file)
+      && !this.changedOnDisk.has(d.id) && !this.saving.has(d.id));
     if (!docs.length) return;
     const times = await window.api.mtimes(docs.map((d) => d.path));
     for (const stale of docs) {
@@ -544,7 +554,7 @@ const App = {
   reloadSeq: new Map(),
 
   /** Re-reads a document from disk, keeping its tab, library entry and bookmarks. */
-  async reload(id) {
+  async reload(id, savedDraft) {
     const startIdx = this.documents.findIndex((d) => d.id === id);
     if (startIdx < 0) return;
     const old = this.documents[startIdx];
@@ -557,13 +567,20 @@ const App = {
     const cur = this.documents[i];
     this.changedOnDisk.delete(id);
     if (!loaded.ok) { this.fail(t('Не удалось обновить «%@».', cur.name)); return; }
-    this.drafts.delete(id);
-    this.syncDirty();
+    const latestText = this.textFor(cur);
     const fresh = makeDocument(cur.path, loaded);
     fresh.id = cur.id;
     fresh.libraryID = cur.libraryID;
-    this.noteTags(fresh);
     this.documents[i] = fresh;
+    // Правки, сделанные во время фонового сохранения, должны остаться черновиком.
+    if (savedDraft !== undefined && latestText !== savedDraft) {
+      this.setDraft(fresh, latestText);
+    } else {
+      this.drafts.delete(id);
+      this.draftBlocks.delete(id);
+      this.syncDirty();
+      this.noteTags(fresh);
+    }
     this.recomputeMatches(false);
     if (this.tailDocs && this.tailDocs.has(id)) {
       this.scrollTarget = { unit: Math.max(0, fresh.lines.length - 1), match: null, token: ++this.scrollToken };
@@ -592,7 +609,32 @@ const App = {
   textFor(doc) { return this.drafts.has(doc.id) ? this.drafts.get(doc.id) : this.baseText(doc); },
   isDirty(doc) { return !!doc && this.drafts.has(doc.id); },
 
+  blocksFor(doc) {
+    if (!this.isDirty(doc)) return doc.blocks;
+    const text = this.drafts.get(doc.id);
+    let cached = this.draftBlocks.get(doc.id);
+    if (!cached || cached.text !== text) {
+      cached = { text, blocks: MarkdownParser.parse(text.split('\n')) };
+      this.draftBlocks.set(doc.id, cached);
+    }
+    return cached.blocks;
+  },
+
+  async setTaskChecked(doc, line, checked) {
+    if (this.saving.has(doc.id) || !this.documents.includes(doc)) return;
+    const text = this.textFor(doc);
+    const next = MarkdownParser.toggleTask(text, line, checked);
+    if (next === text) return;
+    const hadDraft = this.isDirty(doc);
+    this.setDraft(doc, next);
+    this.recomputeMatches(false, false);
+    this.render(['main']);
+    // Пользователь сохраняет уже существующий черновик сам, чтобы галочка не записала другие изменения.
+    if (!hadDraft) await this.save(doc.id);
+  },
+
   setDraft(doc, text) {
+    this.draftBlocks.delete(doc.id);
     if (text === this.baseText(doc)) this.drafts.delete(doc.id); else this.drafts.set(doc.id, text);
     this.syncDirty();
     // Hits move while the text is typed; recount them without jumping to the current one.
@@ -615,6 +657,7 @@ const App = {
 
   discardDraft(id) {
     this.drafts.delete(id);
+    this.draftBlocks.delete(id);
     const doc = this.documents.find((d) => d.id === id);
     if (doc) this.noteTags(doc);
     this.syncDirty();
@@ -736,6 +779,7 @@ const App = {
 
   /** Writes the edited text to the file in its original encoding, then re-reads it. */
   async save(id) {
+    if (this.saving.has(id)) return false;
     const doc = this.documents.find((d) => d.id === id);
     if (!doc || !this.isDirty(doc)) return true;
     const draft = this.drafts.get(id);
@@ -784,7 +828,7 @@ const App = {
         }
         return false;
       }
-      await this.reload(id);
+      await this.reload(id, draft);
       const saved = !this.isDirty(doc);
       if (saved) {
         this.notify(t('Сохранено: %@', doc.name), 'check');
@@ -899,7 +943,7 @@ const App = {
     // The editor is searched as it is right now, unsaved changes included.
     this.matches = this.mode === 'edit'
       ? Searcher.matchesInText(this.findQuery, this.textFor(doc))
-      : Searcher.matches(this.findQuery, doc, this.mode);
+      : Searcher.matches(this.findQuery, doc, this.mode, this.mode === 'reading' && doc.type === 'markdown' ? this.blocksFor(doc) : doc.blocks);
     this.matchIndex = reset ? 0 : Math.min(this.matchIndex, Math.max(0, this.matches.length - 1));
     if (reveal) this.revealCurrentMatch();
   },
@@ -951,7 +995,7 @@ const App = {
     this.focusedPane = pane;
     this.selectedFileID = (this.current || {}).libraryID || null;
     this.recomputeMatches(true);
-    this.render(['sidebar', 'toolbar', 'main']);
+    this.render(['sidebar', 'toolbar', this.isFindVisible ? 'main' : 'tabs']);
   },
 
   toggleSplit() {
@@ -976,13 +1020,25 @@ const App = {
     this.assign(this.documents[next].id, pane);
   },
 
+  releaseDocument(id) {
+    this.changedOnDisk.delete(id);
+    this.drafts.delete(id);
+    this.draftBlocks.delete(id);
+    this.reloadSeq.delete(id);
+    this.pinnedTabs.delete(id);
+    this.tailDocs.delete(id);
+    clearTimeout(this.tagTimers.get(id));
+    this.tagTimers.delete(id);
+    this.releaseViewState(id);
+  },
+
   async close(id) {
     if (!(await this.confirmDiscard([id]))) return false;
     const i = this.documents.findIndex((d) => d.id === id);
     if (i < 0) return true;
     this.documents.splice(i, 1);
-    this.changedOnDisk.delete(id);
-    this.drafts.delete(id);
+    this.releaseDocument(id);
+    this.syncWatchers();
     this.syncDirty();
     const neighbour = (this.documents[i] || this.documents[this.documents.length - 1] || {}).id || null;
     if (this.selection === id) this.selection = neighbour;
@@ -996,14 +1052,14 @@ const App = {
 
   async closeOthers(keeping) {
     if (!(await this.confirmDiscard(this.documents.filter((d) => d.id !== keeping).map((d) => d.id)))) return;
-    for (const id of [...this.drafts.keys()]) if (id !== keeping) this.drafts.delete(id);
-    this.syncDirty();
+    for (const doc of this.documents) if (doc.id !== keeping) this.releaseDocument(doc.id);
     this.documents = this.documents.filter((d) => d.id === keeping);
+    this.syncWatchers();
+    this.syncDirty();
     this.selection = keeping;
     this.rightSelection = null;
     this.isSplit = false;
     this.focusedPane = 'left';
-    this.changedOnDisk.clear();
     this.selectedFileID = (this.current || {}).libraryID || null;
     this.recomputeMatches(true);
     this.render(['all']);

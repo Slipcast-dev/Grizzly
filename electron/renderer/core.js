@@ -184,7 +184,7 @@ function parseInline(s) {
           flush();
           const url = s.slice(close + 2, end).trim().split(/\s+/)[0] || '';
           const inner = parseInline(s.slice(open + 1, close));
-          out.push(image ? { t: 'em', c: inner } : { t: 'link', c: inner, url });
+          out.push({ t: image ? 'image' : 'link', c: inner, url });
           i = end + 1;
           continue;
         }
@@ -209,21 +209,31 @@ function parseInline(s) {
 
 function inlinePlain(nodes) {
   let s = '';
-  for (const n of nodes) s += n.t === 'text' || n.t === 'code' ? n.v : inlinePlain(n.c);
+  for (const n of nodes) {
+    if (n.t === 'text' || n.t === 'code') s += n.v;
+    else if (n.t === 'footnoteRef') s += `[${n.id}]`;
+    else s += inlinePlain(n.c);
+  }
   return s;
 }
 
 const plain = (s) => inlinePlain(parseInline(s));
 
-function inlineToDom(nodes, parent) {
+// Встроенные растровые картинки не требуют сетевого запроса и не содержат исполняемой разметки.
+function isRasterDataURL(url) {
+  return typeof url === 'string' && url.length <= 7 * 1024 * 1024
+    && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/]+={0,2}$/i.test(url);
+}
+
+function inlineToDom(nodes, parent, resolveImage) {
   for (const n of nodes) {
     let el;
     switch (n.t) {
       case 'text': parent.appendChild(document.createTextNode(n.v)); continue;
       case 'code': el = document.createElement('code'); el.textContent = n.v; break;
-      case 'strong': el = document.createElement('strong'); inlineToDom(n.c, el); break;
-      case 'em': el = document.createElement('em'); inlineToDom(n.c, el); break;
-      case 'del': el = document.createElement('del'); inlineToDom(n.c, el); break;
+      case 'strong': el = document.createElement('strong'); inlineToDom(n.c, el, resolveImage); break;
+      case 'em': el = document.createElement('em'); inlineToDom(n.c, el, resolveImage); break;
+      case 'del': el = document.createElement('del'); inlineToDom(n.c, el, resolveImage); break;
       case 'footnoteRef':
         el = document.createElement('sup');
         {
@@ -239,13 +249,38 @@ function inlineToDom(nodes, parent) {
         el.className = 'wikilink';
         el.dataset.wikilink = n.target;
         el.title = n.target;
-        inlineToDom(n.c, el);
+        inlineToDom(n.c, el, resolveImage);
         break;
+      case 'image': {
+        el = document.createElement('span');
+        el.className = 'md-image';
+        const alt = inlinePlain(n.c);
+        const fallback = document.createElement('span');
+        fallback.textContent = alt;
+        fallback.title = n.url;
+        el.appendChild(fallback);
+        const show = (url) => {
+          if (!isRasterDataURL(url)) return;
+          const image = document.createElement('img');
+          image.alt = alt;
+          image.decoding = 'async';
+          image.addEventListener('error', () => {
+            image.remove();
+            fallback.classList.remove('image-alt');
+          }, { once: true });
+          fallback.classList.add('image-alt');
+          el.prepend(image);
+          image.src = url;
+        };
+        if (isRasterDataURL(n.url)) show(n.url);
+        else if (resolveImage) resolveImage(n.url, show);
+        break;
+      }
       case 'link':
         el = document.createElement('a');
         el.dataset.url = n.url;
         el.title = n.url;
-        inlineToDom(n.c, el);
+        inlineToDom(n.c, el, resolveImage);
         break;
     }
     parent.appendChild(el);
@@ -271,11 +306,21 @@ const MarkdownParser = (() => {
 
   const bullet = (s) => {
     if (s.length <= 2 || !'-*+'.includes(s[0]) || s[1] !== ' ') return null;
-    let t = s.slice(2);
-    if (t.startsWith('[ ] ')) t = '☐ ' + t.slice(4);
-    else if (t.toLowerCase().startsWith('[x] ')) t = '☑ ' + t.slice(4);
-    return t;
+    return s.slice(2);
   };
+
+  const taskMarker = /^([ \t]*[-*+][ \t]+\[)([ xX])\](?=[ \t]|$)/;
+
+  // Меняем только символ в исходной строке. Позицию строки хранит блок списка.
+  function toggleTask(text, line, checked) {
+    const lines = text.split('\n');
+    const original = lines[line];
+    const match = original && taskMarker.exec(original);
+    if (!match || (match[2] !== ' ') === checked) return text;
+    const index = match[1].length;
+    lines[line] = original.slice(0, index) + (checked ? 'x' : ' ') + original.slice(index + 1);
+    return lines.join('\n');
+  }
 
   const numberedItem = (s) => {
     const dot = s.indexOf('.');
@@ -453,8 +498,16 @@ const MarkdownParser = (() => {
 
       if (bullet(trimmed) !== null) {
         const items = [];
-        for (let b; i < lines.length && (b = bullet(lines[i].trim())) !== null; i++) items.push(b);
-        blocks.push({ type: 'bullets', items });
+        const tasks = new Map();
+        for (let b; i < lines.length && (b = bullet(lines[i].trim())) !== null; i++) {
+          const task = taskMarker.exec(lines[i]);
+          if (task) {
+            tasks.set(items.length, { line: i, checked: task[2] !== ' ' });
+            b = lines[i].slice(task[0].length).trim();
+          }
+          items.push(b);
+        }
+        blocks.push({ type: 'bullets', items, tasks });
         continue;
       }
 
@@ -470,7 +523,8 @@ const MarkdownParser = (() => {
         const rows = [];
         i += 2;
         while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(cells(lines[i])); i++; }
-        const cols = Math.max(header.length, ...rows.map((r) => r.length));
+        let cols = header.length;
+        for (const row of rows) cols = Math.max(cols, row.length);
         while (header.length < cols) header.push('');
         for (const r of rows) while (r.length < cols) r.push('');
         blocks.push({ type: 'table', header, rows });
@@ -490,7 +544,7 @@ const MarkdownParser = (() => {
     return blocks;
   }
 
-  return { parse, parseFrontmatter, frontmatterTags, wikilinks };
+  return { parse, parseFrontmatter, frontmatterTags, wikilinks, toggleTask };
 })();
 
 // ---- CSV -------------------------------------------------------------------
@@ -547,6 +601,17 @@ const CSV = (() => {
 
 const HIGHLIGHT_LIMIT = 2 * 1024 * 1024;
 
+function countWords(text) {
+  let count = 0;
+  let inside = false;
+  for (let i = 0; i < text.length; i++) {
+    const letter = !/\s/.test(text[i]);
+    if (letter && !inside) count++;
+    inside = letter;
+  }
+  return count;
+}
+
 function makeDocument(path, loaded) {
   const type = fileTypeOf(path);
   const parsed = LineEndings.parse(loaded.text);
@@ -568,7 +633,7 @@ function makeDocument(path, loaded) {
     blocks: type === 'markdown' ? MarkdownParser.parse(lines) : [],
     csv: type === 'csv' ? CSV.parse(lines, CSV.detectDelimiter(path, lines)) : null,
     modified: loaded.mtimeMs,
-    wordCount: loaded.text.split(/\s+/).filter(Boolean).length,
+    wordCount: countWords(loaded.text),
   };
 }
 
@@ -942,7 +1007,7 @@ const Searcher = (() => {
   /** Visible text pieces of a block, in the order the reading view draws them. */
   function segments(block) {
     switch (block.type) {
-      case 'heading': case 'paragraph': case 'quote': return [plain(block.text)];
+      case 'heading': case 'paragraph': case 'quote': case 'callout': case 'footnote': return [plain(block.text)];
       case 'bullets': case 'numbered': return block.items.map(plain);
       case 'code': return [block.code];
       case 'rule': return [];
@@ -978,7 +1043,7 @@ const Searcher = (() => {
     return typed.every((q) => low.startsWith(q) || words.some((w) => w.startsWith(q)));
   }
 
-  function matches(query, doc, mode) {
+  function matches(query, doc, mode, blocks = doc.blocks) {
     if (!query) return [];
     const result = [];
     const collect = (unit, texts) => {
@@ -987,7 +1052,7 @@ const Searcher = (() => {
         for (let k = ranges(query, text).length; k > 0; k--) result.push({ unit, occurrence: occurrence++ });
       }
     };
-    if (usesBlocks(doc, mode)) doc.blocks.forEach((b, i) => collect(i, segments(b)));
+    if (usesBlocks(doc, mode)) blocks.forEach((b, i) => collect(i, segments(b)));
     else doc.lines.forEach((l, i) => collect(i, [l]));
     return result;
   }
@@ -998,7 +1063,7 @@ const Searcher = (() => {
    */
   function paint(el, highlight, unit, offset) {
     if (!highlight || !highlight.query) return;
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const nodes = [];
     let text = '';
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
