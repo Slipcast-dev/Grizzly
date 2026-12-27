@@ -162,6 +162,10 @@ input.inline-name { flex: 1; min-width: 0; background: var(--bg); border: 1px so
 .md .li + .li { margin-top: .35em; }
 .md .marker { color: var(--secondary); font-variant-numeric: tabular-nums; min-width: 1.1em; text-align: right; flex: none; }
 .md .li-text { min-width: 0; overflow-wrap: anywhere; }
+.md .md-task { flex: none; margin: 0; accent-color: var(--accent); }
+.md-image img { max-width: 100%; height: auto; vertical-align: middle; }
+.image-alt { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.md-long > .blk { content-visibility: auto; contain-intrinsic-block-size: auto 2em; }
 .md pre { margin: 0; padding: 12px; background: var(--codebg); border-radius: 8px; font-family: var(--mono-font); font-size: .9em; line-height: 1.45; color: var(--codetext); overflow-x: auto; }
 .md .quote { display: flex; gap: 12px; }
 .md .quote .bar { width: 3px; background: var(--rule); flex: none; border-radius: 2px; }

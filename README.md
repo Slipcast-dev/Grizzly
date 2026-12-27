@@ -32,15 +32,15 @@ would like to read it, lets you format it without seeing a line of markup, and g
   <img src="resources/assets/downloads.svg" alt="Downloads: macOS Apple Silicon, macOS Intel, Windows x64, Linux x64" width="100%">
 </p>
 
-Get macOS and Windows builds from the **[latest release](https://github.com/Slipcast-dev/Grizzly/releases/latest)**, and Linux builds from the **[Linux 2.0.0 release](https://github.com/Slipcast-dev/Grizzly/releases/tag/linux-v2.0.0)** (all builds on [Releases](https://github.com/Slipcast-dev/Grizzly/releases)).
+Download **Grizzly 4.2.0 Forest** for macOS, Windows and Linux from the [latest GitHub release](https://github.com/Slipcast-dev/Grizzly/releases/latest).
 
 | Platform | File | Notes |
 |---|---|---|
-| macOS 13+, Apple Silicon | `Grizzly-4.1.0-arm64.dmg` | Drag *Grizzly* to *Applications* |
-| macOS 13+, Intel | `Grizzly-4.1.0-x64.dmg` | Drag *Grizzly* to *Applications* |
-| Windows 10/11, x64 | `Grizzly-4.1.0-portable.exe` | Portable, no installer |
-| Linux, x64 (AppImage) | `Grizzly-2.0.0-x86_64.AppImage` | `chmod +x` and run (portable) |
-| Linux, Debian / Ubuntu x64 | `Grizzly-2.0.0-amd64.deb` | `sudo apt install ./Grizzly-2.0.0-amd64.deb` |
+| macOS 13+, Apple Silicon | `Grizzly-4.2.0-arm64.dmg` | Drag *Grizzly* to *Applications* |
+| macOS 13+, Intel | `Grizzly-4.2.0-x64.dmg` | Drag *Grizzly* to *Applications* |
+| Windows 10/11, x64 | `Grizzly-4.2.0-portable.exe` | Portable, no installer |
+| Linux, x64 (AppImage) | `Grizzly-4.2.0-x86_64.AppImage` | `chmod +x` and run (portable) |
+| Linux, Debian / Ubuntu x64 | `Grizzly-4.2.0-amd64.deb` | `sudo apt install ./Grizzly-4.2.0-amd64.deb` |
 
 > [!IMPORTANT]
 > The builds are **not code-signed or notarized**. macOS Gatekeeper and Windows SmartScreen will warn on first
@@ -70,7 +70,7 @@ Get macOS and Windows builds from the **[latest release](https://github.com/Slip
 - **Live reload** — kernel file-system watching (`DispatchSource` / `fs.watch`) detects external edits immediately.
 - **7 themes** (Xcode, GitHub, Solarized, Dracula, Monokai, Nord, One Dark), light / dark / follow system, 16 built-in fonts (Cyrillic included) and a font and size of its own for the interface.
 - **Look inside** (macOS) — a quick listing of the contents of folders, archives (zip, tar, 7z, rar …) and disk images (dmg, iso) without opening or unpacking them.
-- **Quick Look in Finder** (macOS) — press Space on Markdown, YAML, CSV, log files, folders, or ZIP/TAR archives to preview them without opening Grizzly (for `.dmg`, `.7z`, and `.rar`, open/drop the file in Grizzly due to the Quick Look sandbox).
+- **Quick Look in Finder** (macOS) — press Space on Markdown, YAML, CSV, log files, folders, or ZIP or uncompressed TAR archives to preview them in Finder. Use the in-app preview for other supported archives and disk images.
 - **Default app picker** (macOS) — Settings → File types makes Grizzly the default app for chosen extensions.
 - **Built-in FAQ & guide** — categorized, searchable reference in the bottom-left sidebar (below **Settings**) in **English and Russian**.
 
@@ -107,15 +107,16 @@ More in [Documentation](Документация/01-Описание-проек�
 
 ## Privacy and security
 
-Grizzly has no telemetry and no accounts. Its only network access is the update check against the public GitHub Releases API (at launch and from *Settings → Updates*); a download is installed only from GitHub over HTTPS and is verified against the SHA-256 in the release notes (a release without one is refused). The Windows and Linux apps run their UI in a
-sandboxed renderer with context isolation and a strict Content-Security-Policy. Report vulnerabilities
-privately — see [SECURITY.md](SECURITY.md).
+Grizzly checks GitHub Releases for updates over HTTPS and verifies downloaded files against the release SHA-256 checksums. Builds without a verifiable publisher use manual installation. Grizzly has no telemetry or accounts. On Windows and Linux, the UI runs in a sandboxed renderer with context isolation and a strict Content Security Policy. The main process tracks which local files the user has authorized. After upgrading from an older release, reopen existing library files through the file picker if Grizzly asks for access. Please report vulnerabilities privately in accordance with the [security policy](SECURITY.md).
 
 ## Build from source
 
 ```bash
-# macOS (Command Line Tools are enough)
-./scripts/build-app.sh && ./scripts/make-dmg.sh
+# macOS DMG (Command Line Tools are enough)
+./scripts/make-dmg.sh
+
+# SwiftPM developer build (full Xcode)
+swift build
 
 # Windows port (Electron, portable .exe)
 cd electron && npm ci && npm run dist

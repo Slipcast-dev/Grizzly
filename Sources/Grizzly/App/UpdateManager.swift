@@ -12,6 +12,7 @@ final class UpdateManager: ObservableObject {
         case available(ReleaseInfo)
         case downloading(Double)
         case installing
+        case manual(URL)
         case failed(String)
     }
 
@@ -24,7 +25,7 @@ final class UpdateManager: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    /// The name of the 3.x line ("Forest"), shown next to the version.
+    /// Кодовое имя, которое интерфейс показывает рядом с версией.
     var codename: String {
         Bundle.main.object(forInfoDictionaryKey: "GrizzlyCodename") as? String ?? ""
     }
@@ -73,19 +74,38 @@ final class UpdateManager: ObservableObject {
     func install(_ release: ReleaseInfo) {
         guard case .available = phase else { return }
         phase = .downloading(0)
+        let version = currentVersion
         task = Task { [weak self] in
             guard let self else { return }
+            var work: URL?
+            defer { if let work { try? FileManager.default.removeItem(at: work) } }
             do {
-                let dmg = try await self.download(release.assetURL, name: release.assetName, sha256: release.sha256)
+                let dmg = try await Self.download(release.assetURL, name: release.assetName, sha256: release.sha256,
+                                                  version: version) { [weak self] progress in
+                    guard !Task.isCancelled else { return }
+                    self?.phase = .downloading(progress)
+                }
+                work = dmg.deletingLastPathComponent()
+                try Task.checkCancellation()
                 self.phase = .installing
-                let staged = try await Task.detached { try Self.stage(dmg: dmg, expected: release.version) }.value
-                try self.replaceAndRelaunch(with: staged)
+                let app = Bundle.main.bundleURL
+                let signer = await Task.detached { Self.publisher(of: app) }.value
+                guard let signer, FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path) else {
+                    NSWorkspace.shared.activateFileViewerSelecting([dmg])
+                    self.phase = .manual(dmg)
+                    work = nil // Файл остаётся доступен для ручной установки.
+                    return
+                }
+                let staged = try await Task.detached {
+                    try Self.stage(dmg: dmg, expected: release.version, publisher: signer)
+                }.value
+                if try self.replaceAndRelaunch(with: staged) { work = nil }
             } catch is CancellationError {
-                self.phase = .idle
+                // При отмене уже показан .idle. Старая задача не должна менять состояние новой загрузки.
             } catch let error as UpdateError {
-                self.phase = .failed(error.message)
+                if !Task.isCancelled { self.phase = .failed(error.message) }
             } catch {
-                self.phase = .failed(L("Не удалось установить обновление.") + " (\(error.localizedDescription))")
+                if !Task.isCancelled { self.phase = .failed(L("Не удалось установить обновление.") + " (\(error.localizedDescription))") }
             }
         }
     }
@@ -94,17 +114,23 @@ final class UpdateManager: ObservableObject {
 
     private struct UpdateError: Error { let message: String }
 
-    private static let maxDownload: Int64 = 500 * 1024 * 1024
+    nonisolated private static let maxDownload: Int64 = 500 * 1024 * 1024
 
     /// Downloads a release file (the disk image). A dropped connection is retried and continues where it stopped
     /// (HTTP Range); the SHA-256 from the release notes is checked over the finished file.
-    private func download(_ assetURL: URL, name: String, sha256 expectedHash: String?) async throws -> URL {
+    nonisolated private static func download(_ assetURL: URL, name: String, sha256 expectedHash: String?,
+                                            version: String, progress: @MainActor (Double) -> Void) async throws -> URL {
         // A release without a published SHA-256 is never installed.
         guard let expected = expectedHash else { throw UpdateError(message: L("Не удалось скачать обновление.")) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("grizzly-update-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        var verified = false
+        defer { if !verified { try? FileManager.default.removeItem(at: dir) } }
         let file = dir.appendingPathComponent((name as NSString).lastPathComponent)
-        FileManager.default.createFile(atPath: file.path, contents: nil)
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
+            throw UpdateError(message: L("Не удалось скачать обновление."))
+        }
 
         var received: Int64 = 0
         var total: Int64 = 0
@@ -116,7 +142,7 @@ final class UpdateManager: ObservableObject {
             if attempt > 0 { try await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000) }
             do {
                 var request = URLRequest(url: assetURL, timeoutInterval: 30)
-                request.setValue("Grizzly/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+                request.setValue("Grizzly/\(version)", forHTTPHeaderField: "User-Agent")
                 if received > 0 { request.setValue("bytes=\(received)-", forHTTPHeaderField: "Range") }
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -127,6 +153,11 @@ final class UpdateManager: ObservableObject {
                 let out = try FileHandle(forWritingTo: file)
                 defer { try? out.close() }
                 if status == 206 {
+                    let range = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range")
+                    guard received > 0, range?.hasPrefix("bytes \(received)-") == true else {
+                        received = 0
+                        throw URLError(.badServerResponse)
+                    }
                     try out.seekToEnd()
                 } else {
                     // The server sent the whole file again.
@@ -134,24 +165,35 @@ final class UpdateManager: ObservableObject {
                     received = 0
                 }
                 let length = max(response.expectedContentLength, 0)
+                guard length <= maxDownload - received else {
+                    throw UpdateError(message: L("Не удалось скачать обновление."))
+                }
                 total = received + length
-                if total > Self.maxDownload { throw UpdateError(message: L("Не удалось скачать обновление.")) }
 
                 var chunk = Data()
                 for try await byte in bytes {
                     chunk.append(byte)
                     if chunk.count >= 1 << 16 {
+                        guard Int64(chunk.count) <= maxDownload - received else {
+                            throw UpdateError(message: L("Не удалось скачать обновление."))
+                        }
                         try out.write(contentsOf: chunk)
                         received += Int64(chunk.count)
                         chunk.removeAll(keepingCapacity: true)
                         try Task.checkCancellation()
                         if total > 0, Double(received) / Double(total) - lastShown > 0.01 {
                             lastShown = Double(received) / Double(total)
-                            phase = .downloading(lastShown)
+                            await progress(min(lastShown, 1))
                         }
                     }
                 }
-                if !chunk.isEmpty { try out.write(contentsOf: chunk); received += Int64(chunk.count) }
+                if !chunk.isEmpty {
+                    guard Int64(chunk.count) <= maxDownload - received else {
+                        throw UpdateError(message: L("Не удалось скачать обновление."))
+                    }
+                    try out.write(contentsOf: chunk)
+                    received += Int64(chunk.count)
+                }
                 if length > 0 && received != total { throw URLError(.networkConnectionLost) }
                 finished = true
             } catch is CancellationError {
@@ -163,16 +205,16 @@ final class UpdateManager: ObservableObject {
             }
         }
         guard finished else {
-            try? FileManager.default.removeItem(at: dir)
             let why = lastError?.localizedDescription ?? ""
             throw UpdateError(message: L("Не удалось скачать обновление. Проверьте подключение к интернету.") + (why.isEmpty ? "" : " (\(why))"))
         }
 
+        try Task.checkCancellation()
         let actual = try Self.sha256(of: file)
         guard actual == expected else {
-            try? FileManager.default.removeItem(at: dir)
             throw UpdateError(message: L("Контрольная сумма файла не совпала. Обновление не установлено."))
         }
+        verified = true
         return file
     }
 
@@ -180,21 +222,24 @@ final class UpdateManager: ObservableObject {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty { hasher.update(data: data) }
+        while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty {
+            try Task.checkCancellation()
+            hasher.update(data: data)
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: Install
 
     /// Opens the disk image, copies Grizzly.app out of it and checks that it is the app and version announced.
-    nonisolated private static func stage(dmg: URL, expected: String) throws -> URL {
+    nonisolated private static func stage(dmg: URL, expected: String, publisher: String) throws -> URL {
         let work = dmg.deletingLastPathComponent()
         let mount = work.appendingPathComponent("mount")
         try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
-        guard run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noverify", "-noautoopen", "-mountpoint", mount.path, dmg.path]) else {
+        defer { _ = run("/usr/bin/hdiutil", ["detach", "-force", mount.path], timeout: 15) }
+        guard run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path, dmg.path]) else {
             throw UpdateError(message: L("Не удалось открыть образ диска с обновлением."))
         }
-        defer { _ = run("/usr/bin/hdiutil", ["detach", "-force", mount.path]) }
 
         let source = mount.appendingPathComponent("Grizzly.app")
         let staged = work.appendingPathComponent("Grizzly.app")
@@ -207,92 +252,73 @@ final class UpdateManager: ObservableObject {
               UpdateCheck.normalized(info?["CFBundleShortVersionString"] as? String ?? "") == expected else {
             throw UpdateError(message: L("Скачанное приложение не совпало с анонсированной версией."))
         }
-        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged.path]) else {
-            throw UpdateError(message: L("Подпись скачанного приложения повреждена. Обновление не установлено."))
-        }
-        if let expectedTeam = teamIdentifier(of: Bundle.main.bundleURL),
-           teamIdentifier(of: staged) != expectedTeam {
+        guard verify(staged, publisher: publisher) else {
             throw UpdateError(message: L("Издатель скачанного приложения не совпал. Обновление не установлено."))
         }
-        _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", staged.path])
         return staged
     }
 
-    /// Reads the signing TeamIdentifier of an app bundle, or nil for ad-hoc / unsigned bundles.
-    nonisolated private static func teamIdentifier(of app: URL) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        p.arguments = ["-dvv", app.path]
-        let err = Pipe()
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = err
-        do { try p.run() } catch { return nil }
-        p.waitUntilExit()
-        guard p.terminationStatus == 0,
-              let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) else { return nil }
-        for line in text.split(separator: "\n") where line.hasPrefix("TeamIdentifier=") {
-            let value = String(line.dropFirst("TeamIdentifier=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.isEmpty || value == "not set" ? nil : value
-        }
-        return nil
+    /// Team ID принимается только из действительной подписи, основанной на сертификате Apple.
+    nonisolated private static func publisher(of app: URL) -> String? {
+        guard let result = try? ContentsLister.run("/usr/bin/codesign", ["-dvv", app.path], timeout: 15),
+              result.status == 0 else { return nil }
+        let prefix = "TeamIdentifier="
+        let team = result.err.split(separator: "\n").first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        guard let team, team.utf8.count == 10,
+              team.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
+              verify(app, publisher: team) else { return nil }
+        return team
     }
 
-    /// Runs a tool and waits for it, but never forever: a stuck helper must not leave the update on "Installing…".
-    nonisolated fileprivate static func run(_ path: String, _ args: [String], timeout: TimeInterval = 120) -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        let finished = DispatchSemaphore(value: 0)
-        p.terminationHandler = { _ in finished.signal() }
-        do { try p.run() } catch { return false }
-        if finished.wait(timeout: .now() + timeout) == .timedOut {
-            p.terminate()
-            return false
-        }
-        return p.terminationStatus == 0
+    nonisolated private static func verify(_ app: URL, publisher: String) -> Bool {
+        let requirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(publisher)\" and identifier \"app.grizzly.Grizzly\""
+        return run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", requirement, app.path], timeout: 30)
+    }
+
+    nonisolated private static func run(_ path: String, _ args: [String], timeout: TimeInterval = 120) -> Bool {
+        (try? ContentsLister.run(path, args, timeout: timeout))?.status == 0
     }
 
     /// Quits Grizzly (asking about unsaved edits first); a helper script swaps the bundle once the app has exited and opens it again.
-    private func replaceAndRelaunch(with staged: URL) throws {
+    private func replaceAndRelaunch(with staged: URL) throws -> Bool {
         let destination = Bundle.main.bundleURL
-        guard FileManager.default.isWritableFile(atPath: destination.deletingLastPathComponent().path) else {
-            // No write access to the Applications folder: hand over the new app to install by hand.
-            NSWorkspace.shared.activateFileViewerSelecting([staged])
-            throw UpdateError(message: L("Нет прав на замену приложения. Новая версия показана в Finder: перетащите её в «Программы»."))
-        }
         let state = AppState.shared
+        guard FileManager.default.isWritableFile(atPath: destination.deletingLastPathComponent().path) else {
+            throw UpdateError(message: L("Не удалось установить обновление."))
+        }
         guard state.confirmDiscard(state.documents.map(\.id)) else {
             phase = .idle
-            return
+            return false
         }
-        // Remember tabs, mode and scroll position: the new copy puts them back when it starts.
         state.saveSessionForRestart()
         let script = """
-        exec >>"${TMPDIR:-/tmp}/grizzly-update.log" 2>&1
+        PATH=/usr/bin:/bin:/usr/sbin:/sbin
+        export PATH
+        umask 077
+        work="$(dirname "$2")"
+        exec >>"$work/install.log" 2>&1
         for i in $(seq 1 300); do kill -0 "$1" 2>/dev/null || break; sleep 0.2; done
         kill -0 "$1" 2>/dev/null && exit 1
-        rm -rf "$3.update" "$3.old"
-        ditto "$2" "$3.update" || exit 1
-        mv "$3" "$3.old" || exit 1
-        if mv "$3.update" "$3"; then rm -rf "$3.old"; else mv "$3.old" "$3"; fi
+        swap="$(mktemp -d "$(dirname "$3")/.grizzly-update.XXXXXXXX")" || exit 1
+        ditto "$2" "$swap/new.app" || { rm -rf "$swap"; exit 1; }
+        mv "$3" "$swap/old.app" || { rm -rf "$swap"; exit 1; }
+        if mv "$swap/new.app" "$3"; then
+            rm -rf "$swap" "$work"
+        else
+            mv "$swap/old.app" "$3" && rm -rf "$swap"
+        fi
         open "$3"
         """
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
         helper.arguments = ["-c", script, "sh", String(ProcessInfo.processInfo.processIdentifier), staged.path, destination.path]
         try helper.run()
-        // The edits were just confirmed; quitting must not ask again.
-        state.drafts.keys.forEach { state.discardDraft($0) }
+        // AppDelegate завершает процесс штатно. Черновики уже подтверждены до запуска помощника.
+        Array(state.drafts.keys).forEach { state.discardDraft($0) }
         sheetVisible = false
         state.library.flush()
-        NSApp.terminate(nil)
-        // AppKit can decline to quit while a sheet or a panel is up (this is what left the update on "Installing…").
-        // Everything is saved and confirmed by now, so leave anyway: the helper above is waiting for this process to end.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { exit(0) }
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+        return true
     }
 }
 
@@ -334,6 +360,10 @@ struct UpdateView: View {
                 Button("Отмена") { updater.cancel() }.buttonStyle(.hoverText)
             case .installing:
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Устанавливаем… Grizzly перезапустится.") }
+            case .manual(let file):
+                Button("Показать загруженный образ в Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                }.buttonStyle(.hoverText)
             case .failed(let message):
                 Label(message, systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
             }

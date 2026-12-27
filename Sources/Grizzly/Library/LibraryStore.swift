@@ -251,7 +251,8 @@ final class LibraryStore: ObservableObject {
     func flush() {
         saveWork?.cancel()
         saveWork = nil
-        writeNow(data)
+        let snapshot = data
+        Self.writer.sync { writeNow(snapshot) }
     }
 
     // MARK: Queries
@@ -613,6 +614,8 @@ final class LibraryStore: ObservableObject {
         file(fileID).map { ($0.tags + $0.inlineTags).contains { $0.caseInsensitiveCompare(tag) == .orderedSame } } ?? false
     }
 
+    private static let inlineTagRegex = try! NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_#&/=:])#([" + tagBody + "]+)")
+
     /// `#word` tags in prose plus `tags:` listed in leading YAML frontmatter.
     static func extractTags(from text: String) -> [String] {
         var seen = Set<String>()
@@ -622,10 +625,9 @@ final class LibraryStore: ObservableObject {
             let tag = ft.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
             if !tag.isEmpty, !isNoise(tag), seen.insert(tag.lowercased()).inserted { result.append(tag) }
         }
-        guard text.contains("#"),
-              let regex = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_#&/=:])#([" + tagBody + "]+)") else { return result }
+        guard text.contains("#") else { return result }
         let ns = text as NSString
-        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        for m in inlineTagRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             let tag = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
             if !tag.isEmpty, !isNoise(tag), seen.insert(tag.lowercased()).inserted { result.append(tag) }
         }
@@ -670,11 +672,10 @@ final class LibraryStore: ObservableObject {
 
     /// Where the `#tags` are in a text (range includes the `#`), for coloring them.
     static func tagMatches(in text: String) -> [(range: NSRange, tag: String)] {
-        guard text.contains("#"),
-              let regex = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_#&/=:])#([" + tagBody + "]+)") else { return [] }
+        guard text.contains("#") else { return [] }
         let ns = text as NSString
         var result: [(NSRange, String)] = []
-        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        for m in inlineTagRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             var word = ns.substring(with: m.range(at: 1))
             var range = m.range
             while let last = word.last, last == "-" || last == "_" { word.removeLast(); range.length -= 1 }

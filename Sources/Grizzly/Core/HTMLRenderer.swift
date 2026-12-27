@@ -4,7 +4,7 @@ import Foundation
 enum HTMLRenderer {
     static func page(title: String, body: String) -> String {
         """
-        <!doctype html><html><head><meta charset="utf-8"><title>\(escape(title))</title><style>
+        <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>\(escape(title))</title><style>
         :root { color-scheme: light dark; }
         body { font: 15px/1.55 -apple-system, "Helvetica Neue", sans-serif; margin: 22px 28px; }
         h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.2em 0 .4em; }
@@ -54,21 +54,6 @@ enum HTMLRenderer {
     static func isSafeLink(_ target: String) -> Bool {
         let lower = target.lowercased()
         return lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("mailto:")
-    }
-
-    /// Replaces `[text](target)` in already escaped text with anchors (safe targets only).
-    private static func links(_ s: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: "\\[([^\\]]+)\\]\\(([^)\\s]+)\\)") else { return s }
-        var out = s
-        let ns = s as NSString
-        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed() {
-            let label = ns.substring(with: m.range(at: 1))
-            let target = ns.substring(with: m.range(at: 2))
-            // `escape` ran first, so a target cannot contain a raw quote or angle bracket.
-            let html = isSafeLink(target) ? "<a href=\"\(target)\">\(label)</a>" : label
-            out = (out as NSString).replacingCharacters(in: m.range, with: html)
-        }
-        return out
     }
 
     static func code(_ lines: [String]) -> String {
@@ -134,11 +119,7 @@ enum HTMLRenderer {
         return out
     }
 
-    /// Escapes the text, then applies the common inline markup (code, bold, italic, links).
-    private static func inline(_ text: String) -> String {
-        var s = escape(text)
-        let rules: [(String, String)] = [
-            ("`([^`]+)`", "<code>$1</code>"),
+    private static let inlineRules: [(NSRegularExpression, String)] = [
             ("\\*\\*([^*]+)\\*\\*", "<strong>$1</strong>"),
             ("(?<![*\\w])\\*([^*\\n]+)\\*(?!\\w)", "<em>$1</em>"),
             ("~~([^~]+)~~", "<s>$1</s>"),
@@ -148,11 +129,45 @@ enum HTMLRenderer {
             // The tags were escaped above; the few Grizzly writes itself are turned back.
             ("&lt;u&gt;(.*?)&lt;/u&gt;", "<u>$1</u>"),
             ("&lt;mark class=&quot;(violet|pink|orange|mint|blue)&quot;&gt;(.*?)&lt;/mark&gt;", "<mark class=\"$1\">$2</mark>"),
-        ]
-        for (pattern, template) in rules {
-            s = s.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+    ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+
+
+    private static let codeOrLink = try! NSRegularExpression(pattern: "`([^`]+)`|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)")
+    private static let codeSpan = try! NSRegularExpression(pattern: "`([^`]+)`")
+
+    /// Выделяем код и ссылки до применения форматирования. Подстановки создаются из экранированных частей.
+    private static func inline(_ text: String, allowLinks: Bool = true) -> String {
+        let source = text as NSString
+        let pattern = allowLinks ? codeOrLink : codeSpan
+        let marker = "\u{E000}\u{E001}\u{E002}"
+        func literal(_ part: String) -> String {
+            escape(part).replacingOccurrences(of: marker, with: "&#57344;&#57345;&#57346;")
         }
-        return links(s)
+        var html: [String] = []
+        var decorated = ""
+        var offset = 0
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            decorated += literal(source.substring(with: NSRange(location: offset, length: match.range.location - offset)))
+            decorated += marker + String(html.count) + marker
+            if match.range(at: 1).location != NSNotFound {
+                html.append("<code>\(escape(source.substring(with: match.range(at: 1))))</code>")
+            } else {
+                let label = inline(source.substring(with: match.range(at: 2)), allowLinks: false)
+                let target = source.substring(with: match.range(at: 3))
+                html.append(isSafeLink(target) ? "<a href=\"\(escape(target))\">\(label)</a>" : label)
+            }
+            offset = NSMaxRange(match.range)
+        }
+        decorated += literal(source.substring(from: offset))
+        for (regex, template) in inlineRules {
+            let range = NSRange(location: 0, length: (decorated as NSString).length)
+            decorated = regex.stringByReplacingMatches(in: decorated, range: range, withTemplate: template)
+        }
+        guard !html.isEmpty else { return decorated }
+        return decorated.components(separatedBy: marker).enumerated().map { index, part in
+            guard index % 2 == 1, let slot = Int(part), html.indices.contains(slot) else { return part }
+            return html[slot]
+        }.joined()
     }
 
     static func contents(name: String, listing: ContentsListing) -> String {

@@ -179,6 +179,7 @@ function renderMain() {
   $('panes').hidden = empty;
   if (empty) {
     renderEmpty();
+    $('panes').replaceChildren();
     findBarEl.hidden = true;
     return;
   }
@@ -282,7 +283,10 @@ function renderPanes() {
   const panes = $('panes');
   rememberEditors();
   // Remember where each pane was scrolled before it is rebuilt.
-  panes.querySelectorAll('.scroll').forEach((s) => { if (s.dataset.key) scrollMemory.set(s.dataset.key, s.scrollTop); });
+  const openKeys = new Set(App.documents.map((doc) => doc.id));
+  panes.querySelectorAll('.scroll').forEach((s) => {
+    if (s.dataset.key && openKeys.has(s.dataset.key.split(':', 1)[0])) scrollMemory.set(s.dataset.key, s.scrollTop);
+  });
 
   const target = App.scrollTarget;
   const fresh = target && target.token !== lastScrollToken;
@@ -380,7 +384,7 @@ function placeholder(pane) {
 }
 
 function lineEndingLabel(doc) {
-  const dom = doc.lineEndings && doc.lineEndings.dominant;
+  const dom = doc.endings?.dominant;
   if (dom === '\r\n') return 'CRLF';
   if (dom === '\r') return 'CR';
   return 'LF';
@@ -492,7 +496,7 @@ function buildContent(doc, pane, target) {
   } else if (doc.csv) {
     scroller.append(csvView(doc, scroller, size - 1, hl, unitHint));
   } else if (doc.type === 'markdown') {
-    scroller.append(h('div', { class: 'reading' }, markdownView(doc.blocks, size, hl, doc)));
+    scroller.append(h('div', { class: 'reading' }, markdownView(App.blocksFor(doc), size, hl, doc, pane)));
   } else {
     const wrap = h('div', { class: 'reading plain-text' });
     const mono = Syntax.hasHighlighting(doc.type);
@@ -516,7 +520,9 @@ function buildContent(doc, pane, target) {
 const editorMemory = new Map(); // document id -> {start, end, top, focused}
 
 function rememberEditors() {
+  const open = new Set(App.documents.map((doc) => doc.id));
   document.querySelectorAll('textarea.editor-text').forEach((ta) => {
+    if (!open.has(ta.dataset.doc)) return;
     editorMemory.set(ta.dataset.doc, {
       start: ta.selectionStart, end: ta.selectionEnd, top: ta.scrollTop, focused: document.activeElement === ta,
     });
@@ -526,7 +532,29 @@ function rememberEditors() {
 // Spelling is checked in prose (PROSE_TYPES); in source code and data files every identifier would be an "error".
 
 /** Undo / redo stacks per document: the browser merges a whole run of typing into one step, so the editor keeps its own. */
-const editorHistory = new Map(); // document id -> {undo, redo, last, sel, kind, space, time}
+const editorHistory = new Map(); // document id -> {undo, redo, last, kind, space, time}
+const HISTORY_LIMIT = 4 * 1024 * 1024; // Лимит снимков в кодовых единицах UTF-16 на каждый стек.
+
+function pushHistorySnapshot(stack, snapshot) {
+  let size = snapshot.value.length;
+  if (size > HISTORY_LIMIT) { stack.length = 0; return; }
+  let keepFrom = stack.length;
+  while (keepFrom > 0 && stack.length - keepFrom < 499) {
+    size += stack[keepFrom - 1].value.length;
+    if (size > HISTORY_LIMIT) break;
+    keepFrom--;
+  }
+  if (keepFrom) stack.splice(0, keepFrom);
+  stack.push(snapshot);
+}
+
+App.releaseViewState = (id) => {
+  editorMemory.delete(id);
+  editorHistory.delete(id);
+  csvState.delete(id);
+  for (const mode of ['reading', 'source', 'edit']) scrollMemory.delete(id + ':' + mode);
+};
+
 function historyFor(doc, value) {
   let hst = editorHistory.get(doc.id);
   if (!hst) { hst = { undo: [], redo: [], kind: 0, space: false, time: 0, before: [0, 0] }; editorHistory.set(doc.id, hst); }
@@ -587,14 +615,14 @@ function editorView(doc, pane, size) {
     const kind = added === 1 && removed === 0 && data !== '\n' ? 1 : (added === 0 && removed > 0 ? 2 : 3);
     const now = Date.now();
     const fresh = kind !== hst.kind || kind === 3 || (kind === 1 && hst.space && !isSpace) || now - hst.time > 1000 || !hst.undo.length;
-    if (fresh) { hst.undo.push({ value: before, start: prefix + removed, end: prefix + removed }); if (hst.undo.length > 500) hst.undo.shift(); }
+    if (fresh) pushHistorySnapshot(hst.undo, { value: before, start: prefix + removed, end: prefix + removed });
     hst.redo.length = 0;
     hst.kind = kind; hst.space = isSpace; hst.time = now; hst.last = area.value;
   };
   const applyHistory = (from, to) => {
     const snap = from.pop();
     if (!snap) return;
-    to.push({ value: area.value, start: area.selectionStart, end: area.selectionEnd });
+    pushHistorySnapshot(to, { value: area.value, start: area.selectionStart, end: area.selectionEnd });
     area.value = snap.value;
     area.setSelectionRange(snap.start, snap.end);
     hst.last = area.value; hst.kind = 0; hst.time = 0;
@@ -881,20 +909,31 @@ function csvView(doc, scroller, size, hl, upTo) {
   return box;
 }
 
-function markdownView(blocks, size, hl, doc) {
-  const box = h('div', { class: 'md' });
+function markdownView(blocks, size, hl, doc, pane, imageLoads) {
+  const box = h('div', { class: 'md' + (pane && blocks.length > 300 ? ' md-long' : '') });
   box.style.fontSize = size + 'px';
   box.style.setProperty('--gap', size * 0.9 + 'px');
   const hs = Prefs.values.headingSpacing;
-  const query = hl ? hl.query : '';
+  const query = hl?.query;
+  const imageRequests = new Map();
+  const loadImage = doc && window.api.readMarkdownImage ? (url, show) => {
+    // Ссылки с внешними схемами остаются текстом и не передаются в процесс чтения файлов.
+    if (!url || /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(url)) return;
+    if (!imageRequests.has(url)) imageRequests.set(url, window.api.readMarkdownImage(doc.path, url));
+    const load = imageRequests.get(url).then(show, () => {});
+    if (imageLoads) imageLoads.push(load);
+  } : null;
 
   const inline = (parent, text, unit, offset) => {
-    inlineToDom(parseInline(text), parent);
+    inlineToDom(parseInline(text), parent, loadImage);
     Searcher.paint(parent, hl, unit, offset);
     paintTags(parent);
     return parent;
   };
 
+  box.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('a.wikilink, a.fn-ref')) e.stopPropagation();
+  });
   box.addEventListener('click', (e) => {
     const fn = e.target.closest('a.fn-ref');
     if (fn) {
@@ -907,12 +946,14 @@ function markdownView(blocks, size, hl, doc) {
     if (!wl) return;
     e.preventDefault();
     const target = Library.resolveWikilink(wl.dataset.wikilink);
-    if (target) App.openFile(target, e.altKey);
-    else notify(t('Файл не найден: «%@».', wl.dataset.wikilink), 'warning');
+    if (target) {
+      if (pane && !e.altKey) App.focus(pane);
+      App.openLibraryFile(target.id, e.altKey);
+    } else notify(t('Файл не найден: «%@».', wl.dataset.wikilink), 'warning');
   });
 
   blocks.forEach((block, unit) => {
-    const offsets = Searcher.offsets(block, query);
+    const offsets = query ? Searcher.offsets(block, query) : [];
     const wrap = h('div', { class: 'blk ' + block.type, dataset: { unit } });
     switch (block.type) {
       case 'frontmatter': {
@@ -937,9 +978,23 @@ function markdownView(blocks, size, hl, doc) {
       case 'bullets':
       case 'numbered':
         block.items.forEach((item, i) => {
-          wrap.append(h('div', { class: 'li' },
-            h('span', { class: 'marker' }, block.type === 'bullets' ? '•' : `${i + 1}.`),
-            inline(h('span', { class: 'li-text' }), item, unit, offsets[i])));
+          const task = block.tasks?.get(i);
+          const marker = task && pane
+            ? h('input', { class: 'md-task', type: 'checkbox', checked: task.checked,
+              'aria-label': plain(item) || t('Готово'),
+              onpointerdown: (event) => event.stopPropagation(),
+              onchange: async (event) => {
+                const checkbox = event.currentTarget;
+                checkbox.disabled = true;
+                App.focus(pane);
+                try { await App.setTaskChecked(doc, task.line, checkbox.checked); }
+                finally {
+                  if (checkbox.isConnected) { checkbox.checked = task.checked; checkbox.disabled = false; }
+                }
+              } })
+            : h('span', { class: 'marker' }, task ? (task.checked ? '☑' : '☐')
+              : block.type === 'bullets' ? '•' : `${i + 1}.`);
+          wrap.append(h('div', { class: 'li' }, marker, inline(h('span', { class: 'li-text' }), item, unit, offsets[i])));
         });
         break;
       case 'code': {
@@ -980,9 +1035,9 @@ function markdownView(blocks, size, hl, doc) {
       case 'rule': wrap.append(h('hr')); break;
       case 'table': {
         // Cell order matches Searcher.segments: header first, then rows left to right.
-        const rowStarts = block.rows.map((_, r) => block.header.length + block.rows.slice(0, r).reduce((n, row) => n + row.length, 0));
-        const head = h('tr', null, block.header.map((c, i) => inline(h('th'), c, unit, offsets[i])));
-        const body = block.rows.map((row, r) => h('tr', null, row.map((c, i) => inline(h('td'), c, unit, offsets[rowStarts[r] + i]))));
+        let offsetIndex = 0;
+        const head = h('tr', null, block.header.map((c) => inline(h('th'), c, unit, offsets[offsetIndex++])));
+        const body = block.rows.map((row) => h('tr', null, row.map((c) => inline(h('td'), c, unit, offsets[offsetIndex++]))));
         wrap.append(h('table', null, h('thead', null, head), h('tbody', null, body)));
         break;
       }
@@ -990,14 +1045,18 @@ function markdownView(blocks, size, hl, doc) {
     box.append(wrap);
   });
 
-  if (doc) {
+  if (pane) {
     const backlinks = Library.backlinksFor(doc);
     if (backlinks.length) {
       box.append(h('div', { class: 'backlinks' },
         h('div', { class: 'backlinks-title' }, t('Обратные ссылки') + ` (${backlinks.length})`),
         h('div', { class: 'backlinks-list' }, ...backlinks.map((f) => h('button', {
           class: 'backlink-chip',
-          onclick: (e) => App.openFile(f, e.altKey),
+          onpointerdown: (e) => e.stopPropagation(),
+          onclick: (e) => {
+            if (!e.altKey) App.focus(pane);
+            App.openLibraryFile(f.id, e.altKey);
+          },
         }, typeIcon(fileTypeOf(f.path), 13), h('span', null, f.name))))));
     }
   }
