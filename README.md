@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="Документация/README.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a>
+  <b>English</b> · <a href="README.ru.md">Русский</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 ---
@@ -44,7 +44,7 @@ Download **Grizzly 4.2.0 Forest** for macOS, Windows and Linux from the [latest 
 
 > [!IMPORTANT]
 > The builds are **not code-signed or notarized**. macOS Gatekeeper and Windows SmartScreen will warn on first
-> launch. See [Documentation](Документация/01-Описание-проекта.md) for the exact steps, and verify the SHA-256 checksums
+> launch. Follow the platform instructions above and verify the SHA-256 checksums
 > published in the release notes before running anything you downloaded.
 
 ## Features
@@ -79,7 +79,7 @@ Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml 
 ## Quick start
 
 1. Download the file for your platform from the [release page](https://github.com/Slipcast-dev/Grizzly/releases/latest).
-2. Follow the installation steps in [Documentation](Документация/01-Описание-проекта.md).
+2. Verify the release checksum and install using the platform-specific steps in the Download table.
 3. Open a file (`⌘O` / `Ctrl+O`) or drag it onto the window. Try the files in [`samples/`](samples).
 
 ## Keyboard shortcuts
@@ -103,7 +103,7 @@ Supported extensions: `md markdown mdown txt text log json yaml yml csv tsv xml 
 | Larger / smaller text | `⌘+` / `⌘-` | `Ctrl++` / `Ctrl+-` |
 | Bold / italic / underline (macOS) | `⌘B` / `⌘I` / `⌘U` | — |
 
-More in [Documentation](Документация/01-Описание-проекта.md).
+See the built-in FAQ and guide for more shortcuts.
 
 ## Privacy and security
 
@@ -125,7 +125,7 @@ cd electron && npm ci && npm run dist
 cd electron && npm ci && npm run dist:linux
 ```
 
-Details: [Documentation](Документация/README.md) · [Developer & Agent Handoff](Документация/03-Handoff-для-агентов.md).
+Development and test instructions: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
 

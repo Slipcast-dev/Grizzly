@@ -16,3 +16,6 @@ website/
 .build/
 *.AppImage
 *.deb
+
+# Personal project documentation — local only, never publish
+/Документация/
